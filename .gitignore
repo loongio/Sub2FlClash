@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*$py.class
+sub2flclash.log
+sub2flclash.pid
+data/
+.DS_Store
+.venv/
+venv/

@@ -1,0 +1,1309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sub2FlClash · 节点链接转 FlClash & 标准订阅</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 28px 18px 56px;
+    }
+    header {
+      margin-bottom: 22px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .badge {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      vertical-align: middle;
+    }
+    .badge-privacy {
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+    .privacy-tip {
+      margin: 0 0 12px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: var(--code-bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.86rem;
+      resize: vertical;
+      outline: none;
+    }
+    textarea:focus {
+      border-color: var(--accent);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button, .btn-link {
+      appearance: none;
+      border: 1px solid var(--card-border);
+      background: #273549;
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, .btn-link:hover {
+      background: #334155;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    select {
+      background: var(--code-bg);
+      color: var(--text);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.86rem;
+      outline: none;
+    }
+    .mirror-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .alert {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.88rem;
+    }
+    .alert.error {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+    .alert.warn {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+    }
+    .nodes-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .node-pill {
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.84rem;
+    }
+    .node-pill strong {
+      color: var(--text);
+    }
+    .node-meta {
+      color: var(--muted);
+      font-size: 0.78rem;
+      margin-top: 2px;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--card-border);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .preview-actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    pre {
+      margin: 0;
+      padding: 14px;
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      max-height: 460px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .hidden { display: none; }
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--green);
+      color: #052e16;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+    .chain-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--card-border);
+    }
+    .chain-bar-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 500;
+      user-select: none;
+    }
+    .switch-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .chain-status {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .chain-status.active {
+      color: var(--accent);
+    }
+    .chains-result-wrap {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--card-border);
+    }
+    .chains-result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .chains-result-title {
+      font-size: 0.94rem;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .node-pill.chain-pill {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.06);
+    }
+    .chip {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      vertical-align: middle;
+    }
+    .sub-note {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-left: 6px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+    .modal-backdrop.hidden {
+      display: none;
+    }
+    .modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 90vh;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .modal-title {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 600;
+    }
+    .modal-close {
+      padding: 4px 10px;
+      font-size: 1.05rem;
+      line-height: 1.2;
+    }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-info {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+    }
+    .modal-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+    }
+    .chain-rules-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .chain-item {
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .chain-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .chain-item-title {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .chain-name-input {
+      flex: 1;
+      min-width: 180px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 0.84rem;
+      outline: none;
+    }
+    .chain-name-input:focus {
+      border-color: var(--accent);
+    }
+    .hop-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .hop-step {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 185px;
+      flex: 1;
+    }
+    .hop-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .hop-remove-btn {
+      padding: 1px 6px;
+      font-size: 0.74rem;
+      border-radius: 5px;
+    }
+    .hop-arrow {
+      color: var(--accent);
+      font-weight: 700;
+      padding-top: 16px;
+    }
+    .hop-hint {
+      font-size: 0.8rem;
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 6px;
+      padding: 6px 10px;
+    }
+    .front-group-box {
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .front-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .front-group-title {
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    .front-nodes-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .front-node-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .front-node-check input {
+      accent-color: var(--accent);
+    }
+    .modal-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.45);
+    }
+    .modal-stats {
+      font-size: 0.83rem;
+      color: var(--muted);
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+    .btn-danger {
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+    .btn-danger:hover {
+      background: rgba(239, 68, 68, 0.18);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Sub2FlClash <span class="badge">CN / 海外极简分流</span><span class="badge badge-privacy">纯本地处理 · 不上传/不保存节点</span></h1>
+      <p class="subtitle">支持 VLESS (Reality / XHTTP / WS / gRPC)、Hysteria2 / Hysteria、VMess、Trojan、SS / SSR、TUIC、AnyTLS、WireGuard、SOCKS5、HTTP、SSH、Mieru、Snell 转 FlClash 配置与标准 Base64 订阅，仅区分中国大陆与海外流量。</p>
+    </header>
+
+    <section class="card">
+      <h2 class="card-title">1. 输入节点链接（支持多行或 Base64 订阅）</h2>
+      <textarea id="linksInput" autocomplete="off" spellcheck="false" placeholder="粘贴 hy2://、vless://（支持 Reality 与 XHTTP）、vmess://、trojan://、ss://、ssr://、tuic://、anytls://、wireguard://、socks5:// 等链接（每行一条），或直接粘贴 Base64 订阅内容..."></textarea>
+      <div class="controls">
+        <div class="btn-group">
+          <button class="primary" id="convertBtn">本地转换配置</button>
+          <button type="button" id="sampleBtn">填入示例节点</button>
+          <button type="button" id="clearBtn">清空</button>
+        </div>
+        <label class="mirror-wrap">
+          规则集源:
+          <select id="mirrorSelect">
+            <option value="jsdelivr" selected>jsDelivr CDN 加速 (推荐)</option>
+            <option value="github">GitHub Raw</option>
+          </select>
+        </label>
+      </div>
+      <div class="chain-bar">
+        <div class="chain-bar-left">
+          <label class="switch-label">
+            <input type="checkbox" id="chainEnabledToggle" />
+            <span>启用链式代理 (dialer-proxy)</span>
+          </label>
+          <button type="button" id="openChainModalBtn">配置链式代理</button>
+        </div>
+        <span id="chainSummary" class="chain-status">未配置链路</span>
+      </div>
+    </section>
+
+    <div id="errorBox" class="alert error hidden"></div>
+    <div id="warnBox" class="alert warn hidden"></div>
+
+    <div id="resultSection" class="hidden">
+      <section class="card">
+        <h2 class="card-title">2. 解析结果 (<span id="nodeCount">0</span> 个节点)</h2>
+        <div id="nodesGrid" class="nodes-grid"></div>
+        <div id="chainsResultWrap" class="chains-result-wrap hidden">
+          <div class="chains-result-head">
+            <span class="chains-result-title">链式代理 (<span id="chainResultCount">0</span> 条)</span>
+            <button type="button" class="btn-sm" id="editChainsResultBtn">修改链式配置</button>
+          </div>
+          <div id="chainsGrid" class="nodes-grid"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">3. 配置预览与导出</h2>
+        <p class="privacy-tip">所有解析与转换均在当前浏览器内存中完成，不向服务器上传也不保存任何节点链接。可直接下载 <code>flclash.yaml</code> 导入 FlClash，或复制输出内容。</p>
+        <div class="tabs">
+          <button type="button" class="tab-btn active" data-tab="flclash">FlClash 配置 (YAML)</button>
+          <button type="button" class="tab-btn" data-tab="base64">标准订阅 (Base64)</button>
+          <button type="button" class="tab-btn" data-tab="raw">原始节点链接 (Raw)</button>
+        </div>
+        <div class="preview-actions">
+          <button type="button" id="copyPreviewBtn">复制当前内容</button>
+          <button type="button" id="downloadPreviewBtn">下载当前文件</button>
+          <span id="base64ChainNote" class="sub-note hidden">仅 FlClash YAML 含链式代理</span>
+        </div>
+        <pre id="previewCode"></pre>
+      </section>
+    </div>
+  </div>
+
+  <div id="chainModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chainModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="chainModalTitle" class="modal-title">配置链式代理 (Mihomo dialer-proxy)</h3>
+        <button type="button" class="modal-close" id="closeChainModalBtn" aria-label="关闭">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-info">
+          流量路径：<strong>本机 → 前置/中转节点 → 落地节点 → 目标网站</strong>。原始直连节点会完整保留，系统会为每条链路生成独立的克隆落地节点并自动设置 <code>dialer-proxy</code>。
+        </div>
+        <div id="modalNotice" class="alert warn hidden"></div>
+        <div class="modal-options">
+          <label class="switch-label">
+            <input type="checkbox" id="modalChainEnabled" />
+            <span>启用链式代理</span>
+          </label>
+          <label class="switch-label">
+            <input type="checkbox" id="modalChainDefaultRoute" />
+            <span>将「链式代理」设为「节点选择」默认项</span>
+          </label>
+        </div>
+        <div id="chainRulesContainer" class="chain-rules-list"></div>
+        <div>
+          <button type="button" id="addChainRuleBtn">+ 添加一条链式代理</button>
+        </div>
+        <div id="frontGroupSection" class="front-group-box hidden">
+          <div class="front-group-head">
+            <span class="front-group-title">「前置代理」策略组可选节点</span>
+            <button type="button" class="btn-sm" id="resetFrontNodesBtn">自动排除落地节点</button>
+          </div>
+          <div id="frontGroupNodes" class="front-nodes-grid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="modalStats" class="modal-stats"></span>
+        <div class="btn-group">
+          <button type="button" class="btn-danger" id="clearChainsBtn">清空链路</button>
+          <button type="button" id="cancelChainModalBtn">取消</button>
+          <button type="button" id="saveChainBtn">保存配置</button>
+          <button type="button" class="primary" id="saveAndConvertBtn">保存并转换</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">已复制到剪贴板</div>
+
+  <script src="./converter.js"></script>
+  <script>
+    const linksInput = document.getElementById("linksInput");
+    const mirrorSelect = document.getElementById("mirrorSelect");
+    const convertBtn = document.getElementById("convertBtn");
+    const sampleBtn = document.getElementById("sampleBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const errorBox = document.getElementById("errorBox");
+    const warnBox = document.getElementById("warnBox");
+    const resultSection = document.getElementById("resultSection");
+    const nodeCount = document.getElementById("nodeCount");
+    const nodesGrid = document.getElementById("nodesGrid");
+    const previewCode = document.getElementById("previewCode");
+    const copyPreviewBtn = document.getElementById("copyPreviewBtn");
+    const downloadPreviewBtn = document.getElementById("downloadPreviewBtn");
+    const toast = document.getElementById("toast");
+    const chainEnabledToggle = document.getElementById("chainEnabledToggle");
+    const openChainModalBtn = document.getElementById("openChainModalBtn");
+    const chainSummary = document.getElementById("chainSummary");
+    const chainsResultWrap = document.getElementById("chainsResultWrap");
+    const chainResultCount = document.getElementById("chainResultCount");
+    const chainsGrid = document.getElementById("chainsGrid");
+    const editChainsResultBtn = document.getElementById("editChainsResultBtn");
+    const base64ChainNote = document.getElementById("base64ChainNote");
+
+    const chainModal = document.getElementById("chainModal");
+    const closeChainModalBtn = document.getElementById("closeChainModalBtn");
+    const cancelChainModalBtn = document.getElementById("cancelChainModalBtn");
+    const modalNotice = document.getElementById("modalNotice");
+    const modalChainEnabled = document.getElementById("modalChainEnabled");
+    const modalChainDefaultRoute = document.getElementById("modalChainDefaultRoute");
+    const chainRulesContainer = document.getElementById("chainRulesContainer");
+    const addChainRuleBtn = document.getElementById("addChainRuleBtn");
+    const frontGroupSection = document.getElementById("frontGroupSection");
+    const frontGroupNodes = document.getElementById("frontGroupNodes");
+    const resetFrontNodesBtn = document.getElementById("resetFrontNodesBtn");
+    const modalStats = document.getElementById("modalStats");
+    const clearChainsBtn = document.getElementById("clearChainsBtn");
+    const saveChainBtn = document.getElementById("saveChainBtn");
+    const saveAndConvertBtn = document.getElementById("saveAndConvertBtn");
+
+    const CHAIN_GROUP_FRONT = "__GROUP_FRONT__";
+    const CHAIN_GROUP_AUTO = "__GROUP_AUTO__";
+    const UDP_QUIC_TYPES = new Set(["hysteria2", "hysteria", "tuic", "wireguard"]);
+    const TCP_ONLY_FRONT_TYPES = new Set(["http", "ssh", "snell"]);
+
+    let currentData = null;
+    let activeTab = "flclash";
+    let parsedNodes = [];
+    let chainState = {
+      enabled: false,
+      default_route: true,
+      chains: [],
+      front_proxies: null,
+    };
+    let draftState = null;
+
+    const SAMPLE_LINKS = [
+      "hy2://my-hy2-password@jp.example.com:443?sni=jp.example.com&obfs=salamander&obfs-password=obfs-pass&mport=20000-30000#日本-HY2",
+      "vless://11111111-2222-3333-4444-555555555555@us.example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=examplePublicKey1234567890&sid=01234567&type=tcp#美国-Reality",
+      "vless://11111111-2222-3333-4444-555555555555@xhttp.example.com:443?security=reality&sni=www.apple.com&fp=chrome&pbk=examplePublicKey1234567890&sid=0123&type=xhttp&path=%2Fxhttp&host=xhttp.example.com&mode=auto#新加坡-XHTTP",
+      "trojan://trojan-pass@hk.example.com:443?sni=hk.example.com#香港-Trojan",
+      "anytls://anytls-pass@sg.example.com:443?sni=sg.example.com&fp=chrome#新加坡-AnyTLS"
+    ].join("\n");
+
+    function updateChainSummary() {
+      chainEnabledToggle.checked = Boolean(chainState.enabled);
+      if (!chainState.enabled) {
+        chainSummary.textContent = chainState.chains.length
+          ? `已配置 ${chainState.chains.length} 条链路（未启用）`
+          : "未配置链路";
+        chainSummary.classList.remove("active");
+        return;
+      }
+      const routeText = chainState.default_route ? "默认出口" : "备选出口";
+      chainSummary.textContent = `已启用 · ${chainState.chains.length} 条链路（${routeText}）`;
+      chainSummary.classList.add("active");
+    }
+
+    function cloneChainState(src) {
+      return {
+        enabled: Boolean(src.enabled),
+        default_route: src.default_route !== false,
+        chains: (src.chains || []).map((c) => ({
+          name: c.name || "",
+          hops: Array.isArray(c.hops) ? [...c.hops] : [],
+        })),
+        front_proxies: Array.isArray(src.front_proxies) ? [...src.front_proxies] : null,
+      };
+    }
+
+    function showModalNotice(msg, type = "warn") {
+      if (!msg) {
+        modalNotice.classList.add("hidden");
+        modalNotice.textContent = "";
+        return;
+      }
+      modalNotice.className = `alert ${type === "error" ? "error" : "warn"}`;
+      modalNotice.textContent = msg;
+      modalNotice.classList.remove("hidden");
+    }
+
+    function parseNodesLocally() {
+      const text = linksInput.value.trim();
+      if (!text) {
+        parsedNodes = [];
+        return { nodes: [], errors: [] };
+      }
+      if (!window.Sub2FlClash) {
+        throw new Error("本地转换模块未加载");
+      }
+      const parsed = window.Sub2FlClash.parseLinks(linksInput.value);
+      const summaries = parsed.nodes.map(window.Sub2FlClash.summarizeNode);
+      parsedNodes = summaries;
+      return { nodes: summaries, errors: parsed.errors || [] };
+    }
+
+    function buildHopSelect(selectedValue, isFirstHop, nodeNamesSet, onChange) {
+      const select = document.createElement("select");
+      if (isFirstHop) {
+        const groupOpt = document.createElement("optgroup");
+        groupOpt.label = "动态策略组";
+        const optFront = document.createElement("option");
+        optFront.value = CHAIN_GROUP_FRONT;
+        optFront.textContent = "前置代理（FlClash 内可随时切换）";
+        const optAuto = document.createElement("option");
+        optAuto.value = CHAIN_GROUP_AUTO;
+        optAuto.textContent = "自动选择（自动测速最快节点）";
+        groupOpt.appendChild(optFront);
+        groupOpt.appendChild(optAuto);
+        select.appendChild(groupOpt);
+      }
+
+      const nodesGroup = document.createElement("optgroup");
+      nodesGroup.label = "指定节点";
+      parsedNodes.forEach((node) => {
+        const opt = document.createElement("option");
+        opt.value = node.name;
+        opt.textContent = `${node.name} (${node.detail})`;
+        nodesGroup.appendChild(opt);
+      });
+      select.appendChild(nodesGroup);
+
+      const isKnownGroup = isFirstHop && (selectedValue === CHAIN_GROUP_FRONT || selectedValue === CHAIN_GROUP_AUTO);
+      if (selectedValue && !isKnownGroup && !nodeNamesSet.has(selectedValue)) {
+        const missingOpt = document.createElement("option");
+        missingOpt.value = selectedValue;
+        missingOpt.textContent = `⚠ ${selectedValue} (当前列表中不存在)`;
+        select.insertBefore(missingOpt, select.firstChild);
+      }
+
+      select.value = selectedValue;
+      select.addEventListener("change", () => onChange(select.value));
+      return select;
+    }
+
+    function getDefaultFrontNodes(chains) {
+      const landingSet = new Set();
+      chains.forEach((c) => {
+        if (c.hops && c.hops[0] === CHAIN_GROUP_FRONT) {
+          c.hops.slice(1).forEach((h) => landingSet.add(h));
+        }
+      });
+      const filtered = parsedNodes.map((n) => n.name).filter((name) => !landingSet.has(name));
+      return filtered.length ? filtered : parsedNodes.map((n) => n.name);
+    }
+
+    function renderFrontGroupSection() {
+      const usesFront = draftState.chains.some((c) => c.hops && c.hops[0] === CHAIN_GROUP_FRONT);
+      if (!usesFront || !parsedNodes.length) {
+        frontGroupSection.classList.add("hidden");
+        return;
+      }
+      frontGroupSection.classList.remove("hidden");
+      const activeFront = Array.isArray(draftState.front_proxies)
+        ? new Set(draftState.front_proxies)
+        : new Set(getDefaultFrontNodes(draftState.chains));
+
+      frontGroupNodes.innerHTML = "";
+      parsedNodes.forEach((node) => {
+        const label = document.createElement("label");
+        label.className = "front-node-check";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = activeFront.has(node.name);
+        cb.addEventListener("change", () => {
+          const selected = [];
+          frontGroupNodes.querySelectorAll("input[type='checkbox']").forEach((box, idx) => {
+            if (box.checked && parsedNodes[idx]) {
+              selected.push(parsedNodes[idx].name);
+            }
+          });
+          draftState.front_proxies = selected;
+        });
+        const span = document.createElement("span");
+        span.textContent = node.name;
+        label.appendChild(cb);
+        label.appendChild(span);
+        frontGroupNodes.appendChild(label);
+      });
+    }
+
+    function renderChainModal() {
+      modalChainEnabled.checked = draftState.enabled;
+      modalChainDefaultRoute.checked = draftState.default_route;
+      modalStats.textContent = `已解析 ${parsedNodes.length} 个节点 · ${draftState.chains.length} 条链路`;
+      addChainRuleBtn.disabled = parsedNodes.length < 2;
+
+      const nodeNamesSet = new Set(parsedNodes.map((n) => n.name));
+      const nodeMap = new Map(parsedNodes.map((n) => [n.name, n]));
+      chainRulesContainer.innerHTML = "";
+
+      if (!draftState.chains.length) {
+        const empty = document.createElement("div");
+        empty.className = "chain-status";
+        empty.textContent = parsedNodes.length >= 2
+          ? "暂无链路配置，点击下方「+ 添加一条链式代理」开始配置。"
+          : "当前有效节点不足 2 个，请先在输入框中填入至少 2 个节点（或点击「填入示例节点」）。";
+        chainRulesContainer.appendChild(empty);
+      }
+
+      draftState.chains.forEach((rule, ruleIdx) => {
+        const card = document.createElement("div");
+        card.className = "chain-item";
+
+        const head = document.createElement("div");
+        head.className = "chain-item-head";
+
+        const title = document.createElement("span");
+        title.className = "chain-item-title";
+        title.textContent = `链路 #${ruleIdx + 1}`;
+
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.className = "chain-name-input";
+        nameInput.placeholder = "自定义名称（留空则自动生成，如：链式: HK → US）";
+        nameInput.value = rule.name || "";
+        nameInput.addEventListener("input", () => {
+          rule.name = nameInput.value;
+        });
+
+        const addHopBtn = document.createElement("button");
+        addHopBtn.type = "button";
+        addHopBtn.className = "btn-sm";
+        addHopBtn.textContent = "+ 添加中转跳";
+        addHopBtn.disabled = parsedNodes.length < 3 || rule.hops.length >= parsedNodes.length;
+        addHopBtn.addEventListener("click", () => {
+          const used = new Set(rule.hops);
+          const candidate = parsedNodes.find((n) => !used.has(n.name)) || parsedNodes[0];
+          if (candidate) {
+            rule.hops.splice(rule.hops.length - 1, 0, candidate.name);
+            renderChainModal();
+          }
+        });
+
+        const removeRuleBtn = document.createElement("button");
+        removeRuleBtn.type = "button";
+        removeRuleBtn.className = "btn-sm btn-danger";
+        removeRuleBtn.textContent = "删除";
+        removeRuleBtn.addEventListener("click", () => {
+          draftState.chains.splice(ruleIdx, 1);
+          renderChainModal();
+        });
+
+        head.appendChild(title);
+        head.appendChild(nameInput);
+        head.appendChild(addHopBtn);
+        head.appendChild(removeRuleBtn);
+        card.appendChild(head);
+
+        const flow = document.createElement("div");
+        flow.className = "hop-flow";
+
+        rule.hops.forEach((hopVal, hopIdx) => {
+          if (hopIdx > 0) {
+            const arrow = document.createElement("span");
+            arrow.className = "hop-arrow";
+            arrow.textContent = "→";
+            flow.appendChild(arrow);
+          }
+
+          const step = document.createElement("div");
+          step.className = "hop-step";
+
+          const labelRow = document.createElement("div");
+          labelRow.className = "hop-label-row";
+          const labelSpan = document.createElement("span");
+          if (hopIdx === 0) {
+            labelSpan.textContent = "第 1 跳（前置代理）";
+          } else if (hopIdx === rule.hops.length - 1) {
+            labelSpan.textContent = `第 ${hopIdx + 1} 跳（落地节点）`;
+          } else {
+            labelSpan.textContent = `第 ${hopIdx + 1} 跳（中转节点）`;
+          }
+          labelRow.appendChild(labelSpan);
+
+          if (hopIdx > 0 && hopIdx < rule.hops.length - 1) {
+            const rmHopBtn = document.createElement("button");
+            rmHopBtn.type = "button";
+            rmHopBtn.className = "hop-remove-btn";
+            rmHopBtn.textContent = "×";
+            rmHopBtn.title = "移除此中转跳";
+            rmHopBtn.addEventListener("click", () => {
+              rule.hops.splice(hopIdx, 1);
+              renderChainModal();
+            });
+            labelRow.appendChild(rmHopBtn);
+          }
+
+          const select = buildHopSelect(hopVal, hopIdx === 0, nodeNamesSet, (newVal) => {
+            rule.hops[hopIdx] = newVal;
+            renderChainModal();
+          });
+
+          step.appendChild(labelRow);
+          step.appendChild(select);
+          flow.appendChild(step);
+        });
+
+        card.appendChild(flow);
+
+        // Non-blocking UDP over TCP-only proxy compatibility hint
+        for (let i = 1; i < rule.hops.length; i++) {
+          const prevNode = nodeMap.get(rule.hops[i - 1]);
+          const currNode = nodeMap.get(rule.hops[i]);
+          if (prevNode && currNode && TCP_ONLY_FRONT_TYPES.has(prevNode.type) && UDP_QUIC_TYPES.has(currNode.type)) {
+            const hint = document.createElement("div");
+            hint.className = "hop-hint";
+            hint.textContent = `提示：「${prevNode.name}」(${prevNode.detail}) 可能不支持 UDP 转发，「${currNode.name}」(${currNode.detail}) 基于 UDP/QUIC，实际连接可能失败。`;
+            card.appendChild(hint);
+            break;
+          }
+        }
+
+        chainRulesContainer.appendChild(card);
+      });
+
+      renderFrontGroupSection();
+    }
+
+    function validateDraft() {
+      if (!draftState.enabled) {
+        return { ok: true };
+      }
+      if (!draftState.chains.length) {
+        return { ok: false, message: "已启用链式代理，请至少添加 1 条链式代理规则。" };
+      }
+      const nodeNamesSet = new Set(parsedNodes.map((n) => n.name));
+      for (let idx = 0; idx < draftState.chains.length; idx++) {
+        const rule = draftState.chains[idx];
+        const hops = rule.hops || [];
+        if (hops.length < 2) {
+          return { ok: false, message: `链路 #${idx + 1} 至少需要 2 个节点。` };
+        }
+        const first = hops[0];
+        if (first !== CHAIN_GROUP_FRONT && first !== CHAIN_GROUP_AUTO && !nodeNamesSet.has(first)) {
+          return { ok: false, message: `链路 #${idx + 1} 的前置节点「${first}」不在当前节点列表中。` };
+        }
+        for (let i = 1; i < hops.length; i++) {
+          if (!nodeNamesSet.has(hops[i])) {
+            return { ok: false, message: `链路 #${idx + 1} 的节点「${hops[i]}」不在当前节点列表中。` };
+          }
+        }
+        const concrete = hops.filter((h) => h !== CHAIN_GROUP_FRONT && h !== CHAIN_GROUP_AUTO);
+        if (new Set(concrete).size !== concrete.length) {
+          return { ok: false, message: `链路 #${idx + 1} 包含重复节点（前置与落地不能相同），请修改。` };
+        }
+      }
+      return { ok: true };
+    }
+
+    function openChainModal(forceEnable = false) {
+      showModalNotice("");
+      try {
+        const parseRes = parseNodesLocally();
+        if (parseRes.errors && parseRes.errors.length && !parsedNodes.length) {
+          showModalNotice("节点解析失败：" + parseRes.errors.join("；"), "warn");
+        } else if (parsedNodes.length < 2) {
+          showModalNotice("配置链式代理至少需要 2 个有效节点，请先在输入框中粘贴节点链接。", "warn");
+        }
+      } catch (err) {
+        showModalNotice("解析节点失败：" + err.message, "error");
+      }
+
+      draftState = cloneChainState(chainState);
+      if (forceEnable) {
+        draftState.enabled = true;
+      }
+      if (!draftState.chains.length && parsedNodes.length >= 2) {
+        draftState.chains.push({
+          name: "",
+          hops: [parsedNodes[0].name, parsedNodes[1].name],
+        });
+        draftState.enabled = true;
+      }
+
+      renderChainModal();
+      chainModal.classList.remove("hidden");
+    }
+
+    function closeChainModal() {
+      chainModal.classList.add("hidden");
+      draftState = null;
+      updateChainSummary();
+    }
+
+    function commitDraft() {
+      const check = validateDraft();
+      if (!check.ok) {
+        showModalNotice(check.message, "error");
+        return false;
+      }
+      chainState = cloneChainState(draftState);
+      updateChainSummary();
+      chainModal.classList.add("hidden");
+      draftState = null;
+      return true;
+    }
+
+    chainEnabledToggle.addEventListener("change", () => {
+      if (chainEnabledToggle.checked) {
+        if (!chainState.chains.length) {
+          openChainModal(true);
+        } else {
+          chainState.enabled = true;
+          updateChainSummary();
+        }
+      } else {
+        chainState.enabled = false;
+        updateChainSummary();
+      }
+    });
+
+    openChainModalBtn.addEventListener("click", () => openChainModal(false));
+    editChainsResultBtn.addEventListener("click", () => openChainModal(false));
+    closeChainModalBtn.addEventListener("click", closeChainModal);
+    cancelChainModalBtn.addEventListener("click", closeChainModal);
+    chainModal.addEventListener("click", (e) => {
+      if (e.target === chainModal) closeChainModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !chainModal.classList.contains("hidden")) {
+        closeChainModal();
+      }
+    });
+
+    modalChainEnabled.addEventListener("change", () => {
+      if (!draftState) return;
+      draftState.enabled = modalChainEnabled.checked;
+    });
+    modalChainDefaultRoute.addEventListener("change", () => {
+      if (!draftState) return;
+      draftState.default_route = modalChainDefaultRoute.checked;
+    });
+
+    addChainRuleBtn.addEventListener("click", () => {
+      if (!draftState || parsedNodes.length < 2) return;
+      const first = parsedNodes[0].name;
+      const second = parsedNodes[1].name;
+      draftState.chains.push({ name: "", hops: [first, second] });
+      draftState.enabled = true;
+      showModalNotice("");
+      renderChainModal();
+    });
+
+    resetFrontNodesBtn.addEventListener("click", () => {
+      if (!draftState) return;
+      draftState.front_proxies = null;
+      renderFrontGroupSection();
+    });
+
+    clearChainsBtn.addEventListener("click", () => {
+      if (!draftState) return;
+      draftState.chains = [];
+      draftState.enabled = false;
+      draftState.front_proxies = null;
+      showModalNotice("");
+      renderChainModal();
+    });
+
+    saveChainBtn.addEventListener("click", () => {
+      if (commitDraft()) {
+        showToast("链式代理配置已保存");
+      }
+    });
+
+    saveAndConvertBtn.addEventListener("click", () => {
+      if (commitDraft()) {
+        convertBtn.click();
+      }
+    });
+
+    updateChainSummary();
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 1800);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("已复制到剪贴板");
+      } catch {
+        const tmp = document.createElement("textarea");
+        tmp.value = text;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        document.body.removeChild(tmp);
+        showToast("已复制到剪贴板");
+      }
+    }
+
+    function renderPreview() {
+      if (!currentData) return;
+      if (activeTab === "flclash") {
+        previewCode.textContent = currentData.flclash_yaml;
+      } else if (activeTab === "base64") {
+        previewCode.textContent = currentData.base64_sub;
+      } else {
+        previewCode.textContent = currentData.raw_sub;
+      }
+      downloadPreviewBtn.classList.remove("hidden");
+    }
+
+    sampleBtn.addEventListener("click", () => {
+      linksInput.value = SAMPLE_LINKS;
+    });
+
+    clearBtn.addEventListener("click", () => {
+      linksInput.value = "";
+      errorBox.classList.add("hidden");
+      warnBox.classList.add("hidden");
+      resultSection.classList.add("hidden");
+      currentData = null;
+      parsedNodes = [];
+      chainState = {
+        enabled: false,
+        default_route: true,
+        chains: [],
+        front_proxies: null,
+      };
+      updateChainSummary();
+    });
+
+    convertBtn.addEventListener("click", () => {
+      errorBox.classList.add("hidden");
+      warnBox.classList.add("hidden");
+      try {
+        if (!window.Sub2FlClash) {
+          throw new Error("本地转换模块未加载");
+        }
+        const data = window.Sub2FlClash.convertLinks(
+          linksInput.value,
+          mirrorSelect.value,
+          chainState.enabled ? chainState : { enabled: false }
+        );
+        if (!data.ok) {
+          errorBox.textContent = data.error || "转换失败";
+          if (Array.isArray(data.errors) && data.errors.length) {
+            errorBox.textContent += "：" + data.errors.join("；");
+          }
+          errorBox.classList.remove("hidden");
+          resultSection.classList.add("hidden");
+          return;
+        }
+
+        currentData = data;
+        parsedNodes = Array.isArray(data.nodes) ? data.nodes : [];
+        nodeCount.textContent = data.nodes.length;
+        nodesGrid.innerHTML = "";
+        data.nodes.forEach((node) => {
+          const pill = document.createElement("div");
+          pill.className = "node-pill";
+          const title = document.createElement("strong");
+          title.textContent = node.name;
+          const meta = document.createElement("div");
+          meta.className = "node-meta";
+          meta.textContent = `${node.detail} · ${node.server}:${node.port}`;
+          pill.appendChild(title);
+          pill.appendChild(meta);
+          nodesGrid.appendChild(pill);
+        });
+
+        const chains = Array.isArray(data.chains) ? data.chains : [];
+        chainsGrid.innerHTML = "";
+        if (chains.length) {
+          chainResultCount.textContent = chains.length;
+          chains.forEach((ch) => {
+            const pill = document.createElement("div");
+            pill.className = "node-pill chain-pill";
+            const title = document.createElement("strong");
+            title.textContent = ch.name;
+            const badge = document.createElement("span");
+            badge.className = "chip";
+            badge.textContent = "链式";
+            title.appendChild(badge);
+            const meta = document.createElement("div");
+            meta.className = "node-meta";
+            meta.textContent = Array.isArray(ch.hops) ? ch.hops.join(" → ") : "";
+            pill.appendChild(title);
+            pill.appendChild(meta);
+            chainsGrid.appendChild(pill);
+          });
+          chainsResultWrap.classList.remove("hidden");
+          base64ChainNote.classList.remove("hidden");
+        } else {
+          chainsResultWrap.classList.add("hidden");
+          base64ChainNote.classList.add("hidden");
+        }
+
+        const warnings = [];
+        if (Array.isArray(data.errors) && data.errors.length) {
+          warnings.push("部分行被跳过：" + data.errors.join("；"));
+        }
+        if (Array.isArray(data.chain_warnings) && data.chain_warnings.length) {
+          warnings.push("链式代理提示：" + data.chain_warnings.join("；"));
+        }
+        if (warnings.length) {
+          warnBox.textContent = warnings.join(" ｜ ");
+          warnBox.classList.remove("hidden");
+        }
+
+        resultSection.classList.remove("hidden");
+        renderPreview();
+      } catch (err) {
+        errorBox.textContent = "本地转换失败：" + err.message;
+        errorBox.classList.remove("hidden");
+      }
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeTab = btn.getAttribute("data-tab");
+        renderPreview();
+      });
+    });
+
+    copyPreviewBtn.addEventListener("click", () => {
+      if (previewCode.textContent) copyText(previewCode.textContent);
+    });
+
+    downloadPreviewBtn.addEventListener("click", () => {
+      if (!currentData) return;
+      let content;
+      let filename;
+      if (activeTab === "flclash") {
+        content = currentData.flclash_yaml;
+        filename = "flclash.yaml";
+      } else if (activeTab === "base64") {
+        content = currentData.base64_sub;
+        filename = "subscription.txt";
+      } else {
+        content = currentData.raw_sub;
+        filename = "nodes.txt";
+      }
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
