@@ -516,21 +516,89 @@
     .btn-danger:hover {
       background: rgba(239, 68, 68, 0.18);
     }
+    textarea.drag-over {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .advanced-panel {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--card-border);
+    }
+    .advanced-panel summary {
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--accent);
+      user-select: none;
+      outline: none;
+    }
+    .advanced-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .adv-box {
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .adv-box-title {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .adv-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .adv-input {
+      width: 100%;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 0.82rem;
+      outline: none;
+    }
+    .adv-input:focus {
+      border-color: var(--accent);
+    }
+    .adv-textarea {
+      min-height: 76px;
+      font-size: 0.8rem;
+    }
+    .stats-bar {
+      font-size: 0.82rem;
+      font-weight: 400;
+      color: var(--muted);
+      margin-left: 8px;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>Sub2FlClash <span class="badge">CN / 海外极简分流</span><span class="badge badge-privacy">纯本地处理 · 不上传/不保存节点</span></h1>
-      <p class="subtitle">支持 VLESS (Reality / XHTTP / WS / gRPC)、Hysteria2 / Hysteria、VMess、Trojan、SS / SSR、TUIC、AnyTLS、WireGuard、SOCKS5、HTTP、SSH、Mieru、Snell 转 FlClash 配置与标准 Base64 订阅，仅区分中国大陆与海外流量。</p>
+      <h1>Sub2FlClash <span class="badge">多协议 &amp; 规则模板</span><span class="badge badge-privacy">纯本地处理 · 不上传/不保存节点</span></h1>
+      <p class="subtitle">支持 VLESS (Reality / XHTTP / WS / gRPC)、Hysteria2 / Hysteria、VMess、Trojan、SS / SSR、TUIC、AnyTLS、Juicity、WireGuard、SOCKS5、HTTP、SSH、Mieru、Snell 及 Clash/Mihomo YAML 节点列表转 FlClash 配置、仅节点 YAML 与标准 Base64 订阅。</p>
     </header>
 
     <section class="card">
-      <h2 class="card-title">1. 输入节点链接（支持多行或 Base64 订阅）</h2>
-      <textarea id="linksInput" autocomplete="off" spellcheck="false" placeholder="粘贴 hy2://、vless://（支持 Reality 与 XHTTP）、vmess://、trojan://、ss://、ssr://、tuic://、anytls://、wireguard://、socks5:// 等链接（每行一条），或直接粘贴 Base64 订阅内容..."></textarea>
+      <h2 class="card-title">1. 输入节点链接或 Clash YAML（支持多行、Base64 订阅、本地文件导入/拖拽）</h2>
+      <textarea id="linksInput" autocomplete="off" spellcheck="false" placeholder="粘贴 hy2://、vless://（支持 Reality 与 XHTTP）、vmess://、trojan://、ss://、ssr://、tuic://、anytls://、juicity://、wireguard://、socks5:// 等链接（每行一条），或直接粘贴 Base64 订阅、Clash/Mihomo YAML（含 proxies:），或拖拽本地 .txt/.yaml 文件到此处..."></textarea>
+      <input type="file" id="importFileInput" accept=".txt,.yaml,.yml,.conf" class="hidden" />
       <div class="controls">
         <div class="btn-group">
           <button class="primary" id="convertBtn">本地转换配置</button>
+          <button type="button" id="importFileBtn">导入文件</button>
           <button type="button" id="sampleBtn">填入示例节点</button>
           <button type="button" id="clearBtn">清空</button>
         </div>
@@ -538,10 +606,92 @@
           规则集源:
           <select id="mirrorSelect">
             <option value="jsdelivr" selected>jsDelivr CDN 加速 (推荐)</option>
+            <option value="fastly">Fastly jsDelivr CDN</option>
             <option value="github">GitHub Raw</option>
           </select>
         </label>
       </div>
+      <details class="advanced-panel">
+        <summary>高级配置（规则模板 · 节点筛选 · 地区分组 · Mihomo 选项）</summary>
+        <div class="advanced-grid">
+          <div class="adv-box">
+            <div class="adv-box-title">规则模板与分组</div>
+            <label class="mirror-wrap">
+              规则模板:
+              <select id="rulePresetSelect">
+                <option value="minimal" selected>极简分流（仅 CN / 海外）</option>
+                <option value="standard">标准分流（广告 / AI / 流媒体 / TG / CN）</option>
+                <option value="global">全局代理（仅私有网络直连）</option>
+              </select>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="enableRegionGroups" />
+              <span>自动生成地区自动测速分组 (url-test)</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="enableFallback" />
+              <span>添加故障转移分组 (fallback)</span>
+            </label>
+          </div>
+          <div class="adv-box">
+            <div class="adv-box-title">节点筛选、去重与排序</div>
+            <div class="adv-row">
+              <label class="switch-label">
+                <input type="checkbox" id="filterInfoNodes" />
+                <span>过滤信息/到期节点</span>
+              </label>
+              <label class="switch-label">
+                <input type="checkbox" id="deduplicateNodes" />
+                <span>节点去重</span>
+              </label>
+              <label class="switch-label">
+                <input type="checkbox" id="addFlagEmoji" />
+                <span>添加国旗 Emoji</span>
+              </label>
+            </div>
+            <label class="mirror-wrap">
+              排序方式:
+              <select id="sortModeSelect">
+                <option value="none" selected>保持原顺序</option>
+                <option value="name">按名称排序</option>
+                <option value="region">按地区排序</option>
+                <option value="protocol">按协议排序</option>
+              </select>
+            </label>
+            <input type="text" id="includeRegexInput" class="adv-input" placeholder="仅保留匹配节点（正则或关键词，如：香港|日本）" />
+            <input type="text" id="excludeRegexInput" class="adv-input" placeholder="排除匹配节点（正则或关键词，如：倍率|实验）" />
+          </div>
+          <div class="adv-box">
+            <div class="adv-box-title">Mihomo 内核增强选项</div>
+            <label class="switch-label">
+              <input type="checkbox" id="enableSniffer" />
+              <span>启用域名嗅探 (sniffer + store-selected)</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="enableFakeIpFilter" />
+              <span>启用 Fake-IP 常见直连过滤 (fake-ip-filter)</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="enableTun" />
+              <span>启用 TUN 虚拟网卡模式 (tun)</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="blockQuic" />
+              <span>禁用 QUIC (UDP 443)</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="blockWebrtc" />
+              <span>拦截 WebRTC STUN 探测</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="strictIpDns" />
+              <span>纯 IP 加密 DNS（消除域名明文引导）</span>
+            </label>
+            <div class="adv-box-title" style="margin-top: 4px;">自定义置顶规则（每行一条）</div>
+            <textarea id="customRulesInput" class="adv-textarea" spellcheck="false" placeholder="DOMAIN-SUFFIX,example.com,DIRECT"></textarea>
+          </div>
+        </div>
+      </details>
       <div class="chain-bar">
         <div class="chain-bar-left">
           <label class="switch-label">
@@ -559,7 +709,7 @@
 
     <div id="resultSection" class="hidden">
       <section class="card">
-        <h2 class="card-title">2. 解析结果 (<span id="nodeCount">0</span> 个节点)</h2>
+        <h2 class="card-title">2. 解析结果 (<span id="nodeCount">0</span> 个节点)<span id="protocolStatsBar" class="stats-bar"></span></h2>
         <div id="nodesGrid" class="nodes-grid"></div>
         <div id="chainsResultWrap" class="chains-result-wrap hidden">
           <div class="chains-result-head">
@@ -575,13 +725,14 @@
         <p class="privacy-tip">所有解析与转换均在当前浏览器内存中完成，不向服务器上传也不保存任何节点链接。可直接下载 <code>flclash.yaml</code> 导入 FlClash，或复制输出内容。</p>
         <div class="tabs">
           <button type="button" class="tab-btn active" data-tab="flclash">FlClash 配置 (YAML)</button>
+          <button type="button" class="tab-btn" data-tab="proxies">仅节点列表 (Proxies YAML)</button>
           <button type="button" class="tab-btn" data-tab="base64">标准订阅 (Base64)</button>
           <button type="button" class="tab-btn" data-tab="raw">原始节点链接 (Raw)</button>
         </div>
         <div class="preview-actions">
           <button type="button" id="copyPreviewBtn">复制当前内容</button>
           <button type="button" id="downloadPreviewBtn">下载当前文件</button>
-          <span id="base64ChainNote" class="sub-note hidden">仅 FlClash YAML 含链式代理</span>
+          <span id="base64ChainNote" class="sub-note hidden">仅 FlClash / Proxies YAML 含链式代理</span>
         </div>
         <pre id="previewCode"></pre>
       </section>
@@ -638,7 +789,25 @@
   <script src="./converter.js"></script>
   <script>
     const linksInput = document.getElementById("linksInput");
+    const importFileInput = document.getElementById("importFileInput");
+    const importFileBtn = document.getElementById("importFileBtn");
     const mirrorSelect = document.getElementById("mirrorSelect");
+    const rulePresetSelect = document.getElementById("rulePresetSelect");
+    const enableRegionGroups = document.getElementById("enableRegionGroups");
+    const enableFallback = document.getElementById("enableFallback");
+    const filterInfoNodes = document.getElementById("filterInfoNodes");
+    const deduplicateNodes = document.getElementById("deduplicateNodes");
+    const addFlagEmoji = document.getElementById("addFlagEmoji");
+    const sortModeSelect = document.getElementById("sortModeSelect");
+    const includeRegexInput = document.getElementById("includeRegexInput");
+    const excludeRegexInput = document.getElementById("excludeRegexInput");
+    const enableSniffer = document.getElementById("enableSniffer");
+    const enableFakeIpFilter = document.getElementById("enableFakeIpFilter");
+    const enableTun = document.getElementById("enableTun");
+    const blockQuic = document.getElementById("blockQuic");
+    const blockWebrtc = document.getElementById("blockWebrtc");
+    const strictIpDns = document.getElementById("strictIpDns");
+    const customRulesInput = document.getElementById("customRulesInput");
     const convertBtn = document.getElementById("convertBtn");
     const sampleBtn = document.getElementById("sampleBtn");
     const clearBtn = document.getElementById("clearBtn");
@@ -646,6 +815,7 @@
     const warnBox = document.getElementById("warnBox");
     const resultSection = document.getElementById("resultSection");
     const nodeCount = document.getElementById("nodeCount");
+    const protocolStatsBar = document.getElementById("protocolStatsBar");
     const nodesGrid = document.getElementById("nodesGrid");
     const previewCode = document.getElementById("previewCode");
     const copyPreviewBtn = document.getElementById("copyPreviewBtn");
@@ -737,6 +907,27 @@
       modalNotice.classList.remove("hidden");
     }
 
+    function collectConvertOptions() {
+      return {
+        rule_preset: rulePresetSelect.value,
+        enable_region_groups: enableRegionGroups.checked,
+        enable_fallback: enableFallback.checked,
+        filter_info_nodes: filterInfoNodes.checked,
+        deduplicate: deduplicateNodes.checked,
+        add_flag_emoji: addFlagEmoji.checked,
+        sort_mode: sortModeSelect.value,
+        include_regex: includeRegexInput.value.trim(),
+        exclude_regex: excludeRegexInput.value.trim(),
+        enable_sniffer: enableSniffer.checked,
+        enable_fake_ip_filter: enableFakeIpFilter.checked,
+        enable_tun: enableTun.checked,
+        block_quic: blockQuic.checked,
+        block_webrtc: blockWebrtc.checked,
+        strict_ip_dns: strictIpDns.checked,
+        custom_rules: customRulesInput.value,
+      };
+    }
+
     function parseNodesLocally() {
       const text = linksInput.value.trim();
       if (!text) {
@@ -747,7 +938,8 @@
         throw new Error("本地转换模块未加载");
       }
       const parsed = window.Sub2FlClash.parseLinks(linksInput.value);
-      const summaries = parsed.nodes.map(window.Sub2FlClash.summarizeNode);
+      const processed = window.Sub2FlClash.processNodes(parsed.nodes, parsed.raw_uris, collectConvertOptions());
+      const summaries = processed.nodes.map(window.Sub2FlClash.summarizeNode);
       parsedNodes = summaries;
       return { nodes: summaries, errors: parsed.errors || [] };
     }
@@ -1151,15 +1343,67 @@
 
     function renderPreview() {
       if (!currentData) return;
+      const isClashYamlOnly = currentData.input_format === "clash_yaml" && !currentData.raw_sub;
       if (activeTab === "flclash") {
         previewCode.textContent = currentData.flclash_yaml;
+        downloadPreviewBtn.classList.remove("hidden");
+      } else if (activeTab === "proxies") {
+        previewCode.textContent = currentData.proxies_yaml;
+        downloadPreviewBtn.classList.remove("hidden");
       } else if (activeTab === "base64") {
-        previewCode.textContent = currentData.base64_sub;
+        if (isClashYamlOnly) {
+          previewCode.textContent = "# 当前输入为 Clash/Mihomo YAML 节点列表，仅支持导出 FlClash YAML 与 Proxies YAML。";
+          downloadPreviewBtn.classList.add("hidden");
+        } else {
+          previewCode.textContent = currentData.base64_sub;
+          downloadPreviewBtn.classList.remove("hidden");
+        }
       } else {
-        previewCode.textContent = currentData.raw_sub;
+        if (isClashYamlOnly) {
+          previewCode.textContent = "# 当前输入为 Clash/Mihomo YAML 节点列表，仅支持导出 FlClash YAML 与 Proxies YAML。";
+          downloadPreviewBtn.classList.add("hidden");
+        } else {
+          previewCode.textContent = currentData.raw_sub;
+          downloadPreviewBtn.classList.remove("hidden");
+        }
       }
-      downloadPreviewBtn.classList.remove("hidden");
     }
+
+    function readLocalFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        linksInput.value = String(ev.target && ev.target.result ? ev.target.result : "");
+        showToast(`已导入 ${file.name}`);
+      };
+      reader.onerror = () => {
+        errorBox.textContent = "读取本地文件失败";
+        errorBox.classList.remove("hidden");
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    importFileBtn.addEventListener("click", () => importFileInput.click());
+    importFileInput.addEventListener("change", () => {
+      if (importFileInput.files && importFileInput.files[0]) {
+        readLocalFile(importFileInput.files[0]);
+        importFileInput.value = "";
+      }
+    });
+    linksInput.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      linksInput.classList.add("drag-over");
+    });
+    linksInput.addEventListener("dragleave", () => {
+      linksInput.classList.remove("drag-over");
+    });
+    linksInput.addEventListener("drop", (e) => {
+      e.preventDefault();
+      linksInput.classList.remove("drag-over");
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        readLocalFile(e.dataTransfer.files[0]);
+      }
+    });
 
     sampleBtn.addEventListener("click", () => {
       linksInput.value = SAMPLE_LINKS;
@@ -1172,6 +1416,7 @@
       resultSection.classList.add("hidden");
       currentData = null;
       parsedNodes = [];
+      protocolStatsBar.textContent = "";
       chainState = {
         enabled: false,
         default_route: true,
@@ -1191,7 +1436,8 @@
         const data = window.Sub2FlClash.convertLinks(
           linksInput.value,
           mirrorSelect.value,
-          chainState.enabled ? chainState : { enabled: false }
+          chainState.enabled ? chainState : { enabled: false },
+          collectConvertOptions()
         );
         if (!data.ok) {
           errorBox.textContent = data.error || "转换失败";
@@ -1206,6 +1452,9 @@
         currentData = data;
         parsedNodes = Array.isArray(data.nodes) ? data.nodes : [];
         nodeCount.textContent = data.nodes.length;
+        const statsEntries = Object.entries(data.protocol_stats || {}).map(([k, v]) => `${k}: ${v}`);
+        const filteredNote = data.filtered_count > 0 ? ` · 已过滤 ${data.filtered_count} 个` : "";
+        protocolStatsBar.textContent = statsEntries.length ? `（${statsEntries.join(" · ")}${filteredNote}）` : "";
         nodesGrid.innerHTML = "";
         data.nodes.forEach((node) => {
           const pill = document.createElement("div");
@@ -1251,6 +1500,9 @@
         if (Array.isArray(data.errors) && data.errors.length) {
           warnings.push("部分行被跳过：" + data.errors.join("；"));
         }
+        if (Array.isArray(data.process_warnings) && data.process_warnings.length) {
+          warnings.push("筛选提示：" + data.process_warnings.join("；"));
+        }
         if (Array.isArray(data.chain_warnings) && data.chain_warnings.length) {
           warnings.push("链式代理提示：" + data.chain_warnings.join("；"));
         }
@@ -1287,6 +1539,9 @@
       if (activeTab === "flclash") {
         content = currentData.flclash_yaml;
         filename = "flclash.yaml";
+      } else if (activeTab === "proxies") {
+        content = currentData.proxies_yaml;
+        filename = "proxies.yaml";
       } else if (activeTab === "base64") {
         content = currentData.base64_sub;
         filename = "subscription.txt";

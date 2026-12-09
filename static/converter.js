@@ -349,6 +349,44 @@
 
   // --- Protocol parsers ---
 
+  function _extractWsEarlyData(rawPath) {
+    const pathStr = String(rawPath || "/").trim() || "/";
+    const qIdx = pathStr.indexOf("?");
+    if (qIdx === -1) return { path: pathStr, maxEarlyData: null };
+
+    const basePath = pathStr.slice(0, qIdx) || "/";
+    const query = pathStr.slice(qIdx + 1);
+    const keptParts = [];
+    let maxEarlyData = null;
+
+    for (const part of query.split("&")) {
+      if (!part) continue;
+      const eqIdx = part.indexOf("=");
+      const k = eqIdx >= 0 ? part.slice(0, eqIdx) : part;
+      const v = eqIdx >= 0 ? part.slice(eqIdx + 1) : "";
+      if (k.toLowerCase() === "ed" && /^\d+$/.test(v)) {
+        maxEarlyData = Number(v);
+      } else {
+        keptParts.push(part);
+      }
+    }
+
+    const cleanPath = keptParts.length ? `${basePath}?${keptParts.join("&")}` : basePath;
+    return { path: cleanPath, maxEarlyData };
+  }
+
+  function _buildWsOpts(rawPath, wsHost, isHttpUpgrade) {
+    const { path, maxEarlyData } = _extractWsEarlyData(rawPath);
+    const wsOpts = { path };
+    if (wsHost) wsOpts.headers = { Host: wsHost };
+    if (isHttpUpgrade) wsOpts["v2ray-http-upgrade"] = true;
+    if (maxEarlyData !== null) {
+      wsOpts["max-early-data"] = maxEarlyData;
+      wsOpts["early-data-header-name"] = "Sec-WebSocket-Protocol";
+    }
+    return wsOpts;
+  }
+
   function parseHy2(uri) {
     const parsed = parseUri(uri);
     const scheme = parsed.scheme.toLowerCase();
@@ -404,6 +442,12 @@
     if (isTruthy(firstParam(params, "fastopen", "tfo"))) {
       node.tfo = true;
     }
+
+    const hopInterval = firstParam(params, "hop-interval", "hop_interval");
+    if (/^\d+$/.test(hopInterval)) node["hop-interval"] = Number(hopInterval);
+
+    const cwnd = firstParam(params, "cwnd");
+    if (/^\d+$/.test(cwnd)) node.cwnd = Number(cwnd);
 
     return node;
   }
@@ -501,6 +545,8 @@
           ["sc-stream-up-server-secs", "sc-stream-up-server-secs"],
           ["uplinkHTTPMethod", "uplink-http-method"],
           ["uplink-http-method", "uplink-http-method"],
+          ["scMinPostsIntervalMs", "sc-min-posts-interval-ms"],
+          ["sc-min-posts-interval-ms", "sc-min-posts-interval-ms"],
         ];
         for (const [srcKey, dstKey] of keyMap) {
           if (Object.prototype.hasOwnProperty.call(extra, srcKey) && extra[srcKey] !== null && extra[srcKey] !== undefined && extra[srcKey] !== "") {
@@ -551,6 +597,9 @@
 
     const security = firstParam(params, "security").toLowerCase();
     const rawType = (firstParam(params, "type") || "tcp").toLowerCase();
+    const headerType = firstParam(params, "headerType", "headertype").toLowerCase();
+    const wsHost = firstParam(params, "host");
+    const wsPath = firstParam(params, "path") || "/";
 
     const node = {
       name: name || `VLESS-${host}:${port}`,
@@ -565,6 +614,8 @@
       node.network = "ws";
     } else if (rawType === "http") {
       node.network = "h2";
+    } else if (rawType === "tcp" && headerType === "http") {
+      node.network = "http";
     } else if (rawType === "xhttp" || rawType === "splithttp") {
       node.network = "xhttp";
     } else {
@@ -576,7 +627,11 @@
     }
 
     const sni = firstParam(params, "sni");
-    if (sni) node.servername = sni;
+    if (sni) {
+      node.servername = sni;
+    } else if (security === "tls" && wsHost) {
+      node.servername = wsHost;
+    }
 
     const fp = firstParam(params, "fp");
     if (fp) {
@@ -615,13 +670,8 @@
       node["reality-opts"] = realityOpts;
     }
 
-    const wsHost = firstParam(params, "host");
-    const wsPath = firstParam(params, "path") || "/";
     if (rawType === "ws" || rawType === "httpupgrade") {
-      const wsOpts = { path: wsPath };
-      if (wsHost) wsOpts.headers = { Host: wsHost };
-      if (rawType === "httpupgrade") wsOpts["v2ray-http-upgrade"] = true;
-      node["ws-opts"] = wsOpts;
+      node["ws-opts"] = _buildWsOpts(wsPath, wsHost, rawType === "httpupgrade");
     } else if (rawType === "grpc") {
       const serviceName = firstParam(params, "serviceName", "servicename");
       if (serviceName) node["grpc-opts"] = { "grpc-service-name": serviceName };
@@ -631,6 +681,12 @@
         h2Opts.host = wsHost.split(",").map((h) => h.trim()).filter(Boolean);
       }
       node["h2-opts"] = h2Opts;
+    } else if (rawType === "tcp" && headerType === "http") {
+      const httpOpts = { path: [wsPath] };
+      if (wsHost) {
+        httpOpts.headers = { Host: wsHost.split(",").map((h) => h.trim()).filter(Boolean) };
+      }
+      node["http-opts"] = httpOpts;
     } else if (rawType === "xhttp" || rawType === "splithttp") {
       node["xhttp-opts"] = _buildXhttpOpts(params, wsHost, wsPath);
     }
@@ -702,14 +758,10 @@
 
       if (net === "httpupgrade") {
         node.network = "ws";
-        const wsOpts = { path: wsPath, "v2ray-http-upgrade": true };
-        if (wsHost) wsOpts.headers = { Host: wsHost };
-        node["ws-opts"] = wsOpts;
+        node["ws-opts"] = _buildWsOpts(wsPath, wsHost, true);
       } else if (net === "ws") {
         node.network = "ws";
-        const wsOpts = { path: wsPath };
-        if (wsHost) wsOpts.headers = { Host: wsHost };
-        node["ws-opts"] = wsOpts;
+        node["ws-opts"] = _buildWsOpts(wsPath, wsHost, false);
       } else if (net === "grpc") {
         node.network = "grpc";
         if (data.path) node["grpc-opts"] = { "grpc-service-name": String(data.path) };
@@ -738,6 +790,9 @@
     const params = parseQs(parsed.query);
     const name = parsed.fragment ? safeUnquote(parsed.fragment).trim() : "";
     const net = (firstParam(params, "type", "net") || "tcp").toLowerCase();
+    const headerType = firstParam(params, "headerType", "headertype").toLowerCase();
+    const wsHost = firstParam(params, "host");
+    const wsPath = firstParam(params, "path") || "/";
 
     const aidRaw = firstParam(params, "alterId", "aid");
     const alterId = /^\d+$/.test(aidRaw) ? Number(aidRaw) : 0;
@@ -750,11 +805,49 @@
       alterId,
       cipher: firstParam(params, "encryption", "cipher") || "auto",
       udp: true,
-      network: net === "httpupgrade" ? "ws" : net,
     };
-    if (firstParam(params, "security").toLowerCase() === "tls") node.tls = true;
+
+    if (net === "httpupgrade") {
+      node.network = "ws";
+      node["ws-opts"] = _buildWsOpts(wsPath, wsHost, true);
+    } else if (net === "ws") {
+      node.network = "ws";
+      node["ws-opts"] = _buildWsOpts(wsPath, wsHost, false);
+    } else if (net === "grpc") {
+      node.network = "grpc";
+      const serviceName = firstParam(params, "serviceName", "servicename") || firstParam(params, "path");
+      if (serviceName) node["grpc-opts"] = { "grpc-service-name": serviceName };
+    } else if (net === "h2" || net === "http") {
+      node.network = "h2";
+      const h2Opts = { path: wsPath };
+      if (wsHost) h2Opts.host = wsHost.split(",").map((h) => h.trim()).filter(Boolean);
+      node["h2-opts"] = h2Opts;
+    } else if (net === "tcp" && headerType === "http") {
+      node.network = "http";
+      const httpOpts = { path: [wsPath] };
+      if (wsHost) httpOpts.headers = { Host: wsHost.split(",").map((h) => h.trim()).filter(Boolean) };
+      node["http-opts"] = httpOpts;
+    } else {
+      node.network = net;
+    }
+
+    const security = firstParam(params, "security").toLowerCase();
+    if (security === "tls" || isTruthy(firstParam(params, "tls"))) {
+      node.tls = true;
+    }
     const sni = firstParam(params, "sni");
     if (sni) node.servername = sni;
+    else if (node.tls && wsHost) node.servername = wsHost;
+
+    const fp = firstParam(params, "fp");
+    if (fp) node["client-fingerprint"] = fp;
+
+    const alpn = firstParam(params, "alpn");
+    if (alpn) {
+      const alpnList = parseAlpn(alpn);
+      if (alpnList.length) node.alpn = alpnList;
+    }
+
     if (isTruthy(firstParam(params, "allowInsecure", "insecure"))) {
       node["skip-cert-verify"] = true;
     }
@@ -785,8 +878,13 @@
     const sni = firstParam(params, "sni", "peer");
     if (sni) node.sni = sni;
 
+    const security = firstParam(params, "security").toLowerCase();
     const fp = firstParam(params, "fp");
-    if (fp) node["client-fingerprint"] = fp;
+    if (fp) {
+      node["client-fingerprint"] = fp;
+    } else if (security === "reality") {
+      node["client-fingerprint"] = "chrome";
+    }
 
     const alpn = firstParam(params, "alpn");
     if (alpn) {
@@ -796,19 +894,30 @@
 
     node["skip-cert-verify"] = isTruthy(firstParam(params, "allowInsecure", "insecure"));
 
+    if (security === "reality") {
+      const pbk = firstParam(params, "pbk");
+      const sid = firstParam(params, "sid");
+      if (!pbk) throw new Error("Trojan Reality node is missing pbk (public-key)");
+      const realityOpts = { "public-key": pbk };
+      if (sid) realityOpts["short-id"] = sid;
+      node["reality-opts"] = realityOpts;
+    }
+
     const rawType = (firstParam(params, "type") || "tcp").toLowerCase();
     const wsHost = firstParam(params, "host");
     const wsPath = firstParam(params, "path") || "/";
     if (rawType === "ws" || rawType === "httpupgrade") {
       node.network = "ws";
-      const wsOpts = { path: wsPath };
-      if (wsHost) wsOpts.headers = { Host: wsHost };
-      if (rawType === "httpupgrade") wsOpts["v2ray-http-upgrade"] = true;
-      node["ws-opts"] = wsOpts;
+      node["ws-opts"] = _buildWsOpts(wsPath, wsHost, rawType === "httpupgrade");
     } else if (rawType === "grpc") {
       node.network = "grpc";
       const serviceName = firstParam(params, "serviceName", "servicename");
       if (serviceName) node["grpc-opts"] = { "grpc-service-name": serviceName };
+    } else if (rawType === "h2" || rawType === "http") {
+      node.network = "h2";
+      const h2Opts = { path: wsPath };
+      if (wsHost) h2Opts.host = wsHost.split(",").map((h) => h.trim()).filter(Boolean);
+      node["h2-opts"] = h2Opts;
     }
 
     return node;
@@ -845,12 +954,17 @@
       };
       if ("host" in optsRaw) pluginOpts.host = optsRaw.host;
       if ("path" in optsRaw) pluginOpts.path = optsRaw.path;
+      if ("skip-cert-verify" in optsRaw) pluginOpts["skip-cert-verify"] = isTruthy(optsRaw["skip-cert-verify"]);
+      else if ("allowInsecure" in optsRaw) pluginOpts["skip-cert-verify"] = isTruthy(optsRaw.allowInsecure);
+      else if ("insecure" in optsRaw) pluginOpts["skip-cert-verify"] = isTruthy(optsRaw.insecure);
+      if ("mux" in optsRaw) pluginOpts.mux = isTruthy(optsRaw.mux);
       return ["v2ray-plugin", pluginOpts];
     }
 
     if (pluginName === "shadow-tls") {
       const pluginOpts = {};
       if ("host" in optsRaw) pluginOpts.host = optsRaw.host;
+      else if ("sni" in optsRaw) pluginOpts.host = optsRaw.sni;
       if ("passwd" in optsRaw) pluginOpts.password = optsRaw.passwd;
       else if ("password" in optsRaw) pluginOpts.password = optsRaw.password;
       if ("version" in optsRaw && /^\d+$/.test(optsRaw.version)) {
@@ -924,6 +1038,13 @@
           node["plugin-opts"] = pluginParsed[1];
         }
       }
+    }
+
+    if (isTruthy(firstParam(params, "tfo", "fastopen"))) {
+      node.tfo = true;
+    }
+    if (isTruthy(firstParam(params, "uot", "udp-over-tcp"))) {
+      node["udp-over-tcp"] = true;
     }
 
     return node;
@@ -1024,6 +1145,15 @@
     if (isTruthy(firstParam(params, "disable_sni", "disable-sni"))) node["disable-sni"] = true;
     if (isTruthy(firstParam(params, "reduce_rtt", "reduce-rtt"))) node["reduce-rtt"] = true;
     node["skip-cert-verify"] = isTruthy(firstParam(params, "allow_insecure", "allowInsecure", "insecure"));
+
+    for (const [paramKey, altKey, dstKey] of [
+      ["heartbeat-interval", "heartbeat_interval", "heartbeat-interval"],
+      ["request-timeout", "request_timeout", "request-timeout"],
+      ["max-udp-relay-packet-size", "max_udp_relay_packet_size", "max-udp-relay-packet-size"],
+    ]) {
+      const val = firstParam(params, paramKey, altKey);
+      if (/^\d+$/.test(val)) node[dstKey] = Number(val);
+    }
 
     return node;
   }
@@ -1321,6 +1451,50 @@
     return node;
   }
 
+  function parseJuicity(uri) {
+    const parsed = parseUri(uri);
+    if (parsed.scheme.toLowerCase() !== "juicity") {
+      throw new Error(`Unsupported scheme: ${parsed.scheme}`);
+    }
+
+    const [userinfo, host, portPart] = splitAuthority(parsed.netloc);
+    if (!userinfo || !userinfo.includes(":")) {
+      throw new Error("Juicity URI requires uuid:password");
+    }
+    const idx = userinfo.indexOf(":");
+    const uuid = userinfo.slice(0, idx);
+    const password = userinfo.slice(idx + 1);
+    if (!uuid || !password) throw new Error("Missing Juicity uuid or password");
+
+    const port = parsePortInt(portPart, 443);
+    const params = parseQs(parsed.query);
+    const name = parsed.fragment ? safeUnquote(parsed.fragment).trim() : "";
+
+    const node = {
+      name: name || `Juicity-${host}:${port}`,
+      type: "juicity",
+      server: host,
+      port,
+      uuid,
+      password,
+    };
+
+    const sni = firstParam(params, "sni");
+    if (sni) node.sni = sni;
+
+    const cc = firstParam(params, "congestion_control", "congestion-controller");
+    if (cc) node["congestion-control"] = cc;
+
+    const fp = firstParam(params, "pinned_certchain_sha256", "pinned-certchain-sha256", "fingerprint");
+    if (fp) node.fingerprint = fp;
+
+    if (isTruthy(firstParam(params, "allow_insecure", "allowInsecure", "insecure"))) {
+      node["skip-cert-verify"] = true;
+    }
+
+    return node;
+  }
+
   const _SCHEME_PARSERS = {
     hy2: parseHy2,
     hysteria2: parseHy2,
@@ -1343,17 +1517,408 @@
     ssh: parseSsh,
     mieru: parseMieru,
     snell: parseSnell,
+    juicity: parseJuicity,
   };
+
+  // --- Clash / Mihomo YAML proxies parser ---
+
+  function _stripYamlComment(line) {
+    let inSingle = false;
+    let inDouble = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === "'" && !inDouble) {
+        if (inSingle && line[i + 1] === "'") {
+          i++;
+          continue;
+        }
+        inSingle = !inSingle;
+      } else if (ch === '"' && !inSingle) {
+        if (inDouble && line[i - 1] === "\\") continue;
+        inDouble = !inDouble;
+      } else if (ch === "#" && !inSingle && !inDouble) {
+        if (i === 0 || /\s/.test(line[i - 1])) {
+          return line.slice(0, i);
+        }
+      }
+    }
+    return line;
+  }
+
+  function _parseYamlScalar(raw) {
+    const s = String(raw).trim();
+    if (!s) return "";
+    if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+      try {
+        return JSON.parse(s);
+      } catch (_err) {
+        return s.slice(1, -1);
+      }
+    }
+    if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+      return s.slice(1, -1).replace(/''/g, "'");
+    }
+    const lower = s.toLowerCase();
+    if (lower === "true") return true;
+    if (lower === "false") return false;
+    if (lower === "null" || s === "~") return null;
+    if (/^-?\d+$/.test(s)) {
+      const num = Number(s);
+      if (Number.isSafeInteger(num)) return num;
+    }
+    if (/^-?\d+\.\d+$/.test(s)) {
+      return Number(s);
+    }
+    return s;
+  }
+
+  function _skipWs(str, pos) {
+    while (pos < str.length && /\s/.test(str[pos])) pos++;
+    return pos;
+  }
+
+  function _readFlowQuoted(str, pos) {
+    const quote = str[pos];
+    let i = pos + 1;
+    while (i < str.length) {
+      if (quote === "'" && str[i] === "'") {
+        if (str[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        return [str.slice(pos, i + 1), i + 1];
+      }
+      if (quote === '"' && str[i] === '"') {
+        let backslashes = 0;
+        let k = i - 1;
+        while (k > pos && str[k] === "\\") {
+          backslashes++;
+          k--;
+        }
+        if (backslashes % 2 === 0) {
+          return [str.slice(pos, i + 1), i + 1];
+        }
+      }
+      i++;
+    }
+    throw new Error("Unterminated quoted string in YAML flow value");
+  }
+
+  function _parseFlowValue(str, pos = 0) {
+    pos = _skipWs(str, pos);
+    if (pos >= str.length) return [null, pos];
+    const ch = str[pos];
+
+    if (ch === "{") {
+      const obj = {};
+      pos = _skipWs(str, pos + 1);
+      if (pos < str.length && str[pos] === "}") return [obj, pos + 1];
+      while (pos < str.length) {
+        pos = _skipWs(str, pos);
+        if (str[pos] === "}") return [obj, pos + 1];
+        let rawKey;
+        if (str[pos] === '"' || str[pos] === "'") {
+          [rawKey, pos] = _readFlowQuoted(str, pos);
+        } else {
+          const start = pos;
+          while (pos < str.length && str[pos] !== ":" && str[pos] !== "}" && str[pos] !== ",") pos++;
+          rawKey = str.slice(start, pos);
+        }
+        const key = String(_parseYamlScalar(rawKey));
+        pos = _skipWs(str, pos);
+        if (str[pos] !== ":") throw new Error(`Expected ':' after key '${key}' in flow mapping`);
+        pos++;
+        let val;
+        [val, pos] = _parseFlowValue(str, pos);
+        obj[key] = val;
+        pos = _skipWs(str, pos);
+        if (str[pos] === ",") {
+          pos++;
+          pos = _skipWs(str, pos);
+          if (str[pos] === "}") return [obj, pos + 1];
+        } else if (str[pos] === "}") {
+          return [obj, pos + 1];
+        } else {
+          throw new Error("Expected ',' or '}' in flow mapping");
+        }
+      }
+      throw new Error("Unterminated flow mapping");
+    }
+
+    if (ch === "[") {
+      const arr = [];
+      pos = _skipWs(str, pos + 1);
+      if (pos < str.length && str[pos] === "]") return [arr, pos + 1];
+      while (pos < str.length) {
+        pos = _skipWs(str, pos);
+        if (str[pos] === "]") return [arr, pos + 1];
+        let val;
+        [val, pos] = _parseFlowValue(str, pos);
+        arr.push(val);
+        pos = _skipWs(str, pos);
+        if (str[pos] === ",") {
+          pos++;
+          pos = _skipWs(str, pos);
+          if (str[pos] === "]") return [arr, pos + 1];
+        } else if (str[pos] === "]") {
+          return [arr, pos + 1];
+        } else {
+          throw new Error("Expected ',' or ']' in flow sequence");
+        }
+      }
+      throw new Error("Unterminated flow sequence");
+    }
+
+    if (ch === '"' || ch === "'") {
+      const [rawQuoted, nextPos] = _readFlowQuoted(str, pos);
+      return [_parseYamlScalar(rawQuoted), nextPos];
+    }
+
+    const start = pos;
+    while (pos < str.length && str[pos] !== "," && str[pos] !== "}" && str[pos] !== "]") {
+      pos++;
+    }
+    return [_parseYamlScalar(str.slice(start, pos)), pos];
+  }
+
+  function _splitYamlKeyValue(text) {
+    let inSingle = false;
+    let inDouble = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === "'" && !inDouble) {
+        if (inSingle && text[i + 1] === "'") {
+          i++;
+          continue;
+        }
+        inSingle = !inSingle;
+      } else if (ch === '"' && !inSingle) {
+        if (inDouble && text[i - 1] === "\\") continue;
+        inDouble = !inDouble;
+      } else if (ch === ":" && !inSingle && !inDouble) {
+        if (i + 1 === text.length || /\s/.test(text[i + 1])) {
+          const rawKey = text.slice(0, i).trim();
+          const rawVal = text.slice(i + 1).trim();
+          return [String(_parseYamlScalar(rawKey)), rawVal];
+        }
+      }
+    }
+    return null;
+  }
+
+  function _parseYamlValueOrFlow(rawVal) {
+    const trimmed = rawVal.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      const [val] = _parseFlowValue(trimmed, 0);
+      return val;
+    }
+    return _parseYamlScalar(trimmed);
+  }
+
+  function _parseBlockLines(entries, startIdx, baseIndent) {
+    if (startIdx >= entries.length) return [{}, startIdx];
+    const first = entries[startIdx];
+    if (first.text === "-" || first.text.startsWith("- ")) {
+      return _parseBlockSequence(entries, startIdx, baseIndent);
+    }
+    return _parseBlockMapping(entries, startIdx, baseIndent);
+  }
+
+  function _parseBlockSequence(entries, startIdx, baseIndent) {
+    const arr = [];
+    let i = startIdx;
+    while (i < entries.length) {
+      const entry = entries[i];
+      if (entry.indent < baseIndent) break;
+      if (entry.indent > baseIndent) break;
+      if (entry.text !== "-" && !entry.text.startsWith("- ")) break;
+
+      const rest = entry.text.slice(1).trim();
+      if (!rest) {
+        i++;
+        if (i < entries.length && entries[i].indent > baseIndent) {
+          const [child, nextIdx] = _parseBlockLines(entries, i, entries[i].indent);
+          arr.push(child);
+          i = nextIdx;
+        } else {
+          arr.push(null);
+        }
+      } else if (rest.startsWith("{") || rest.startsWith("[")) {
+        const [val] = _parseFlowValue(rest, 0);
+        arr.push(val);
+        i++;
+      } else {
+        const kv = _splitYamlKeyValue(rest);
+        if (kv) {
+          const itemIndent = entry.indent + 2;
+          const synthetic = [{ indent: itemIndent, text: rest }];
+          let j = i + 1;
+          while (j < entries.length && entries[j].indent >= itemIndent) {
+            synthetic.push(entries[j]);
+            j++;
+          }
+          const [obj] = _parseBlockMapping(synthetic, 0, itemIndent);
+          arr.push(obj);
+          i = j;
+        } else {
+          arr.push(_parseYamlScalar(rest));
+          i++;
+        }
+      }
+    }
+    return [arr, i];
+  }
+
+  function _parseBlockMapping(entries, startIdx, baseIndent) {
+    const obj = {};
+    let i = startIdx;
+    while (i < entries.length) {
+      const entry = entries[i];
+      if (entry.indent < baseIndent) break;
+      if (entry.indent > baseIndent) break;
+      if (entry.text === "-" || entry.text.startsWith("- ")) break;
+
+      const kv = _splitYamlKeyValue(entry.text);
+      if (!kv) {
+        i++;
+        continue;
+      }
+      const [key, rawVal] = kv;
+      if (rawVal) {
+        obj[key] = _parseYamlValueOrFlow(rawVal);
+        i++;
+      } else {
+        i++;
+        if (i < entries.length && (entries[i].indent > baseIndent || (entries[i].indent === baseIndent && (entries[i].text === "-" || entries[i].text.startsWith("- "))))) {
+          const [child, nextIdx] = _parseBlockLines(entries, i, entries[i].indent);
+          obj[key] = child;
+          i = nextIdx;
+        } else {
+          obj[key] = null;
+        }
+      }
+    }
+    return [obj, i];
+  }
+
+  function _looksLikeClashYaml(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    let sawFirstNonEmpty = false;
+    for (const rawLine of lines) {
+      const cleaned = _stripYamlComment(rawLine);
+      if (!cleaned.trim()) continue;
+      if (/^proxies\s*:\s*(?:\[\])?\s*$/i.test(cleaned)) return true;
+      if (!sawFirstNonEmpty) {
+        sawFirstNonEmpty = true;
+        const trimmed = cleaned.trim();
+        if (/^-\s*\{.*\}\s*$/.test(trimmed)) return true;
+        if (/^-\s+name\s*:/i.test(trimmed)) return true;
+        if (/^-\s+type\s*:/i.test(trimmed)) return true;
+      }
+    }
+    return false;
+  }
+
+  function parseClashProxiesYaml(text) {
+    const rawLines = String(text || "").split(/\r?\n/);
+    const entries = [];
+    let hasProxiesHeader = false;
+    let inProxiesSection = false;
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const cleaned = _stripYamlComment(rawLines[i]).replace(/\t/g, "  ");
+      if (!cleaned.trim()) continue;
+      const indent = cleaned.length - cleaned.trimStart().length;
+      const trimmed = cleaned.trim();
+
+      if (!hasProxiesHeader && indent === 0 && /^proxies\s*:\s*(.*)$/i.test(trimmed)) {
+        hasProxiesHeader = true;
+        inProxiesSection = true;
+        entries.length = 0;
+        const rest = trimmed.replace(/^proxies\s*:\s*/i, "").trim();
+        if (rest === "[]") {
+          return { nodes: [], errors: [] };
+        }
+        continue;
+      }
+
+      if (hasProxiesHeader) {
+        if (indent === 0 && !trimmed.startsWith("-")) {
+          if (inProxiesSection) break;
+        }
+        if (inProxiesSection) {
+          entries.push({ indent, text: trimmed, lineNo: i + 1 });
+        }
+      } else {
+        entries.push({ indent, text: trimmed, lineNo: i + 1 });
+      }
+    }
+
+    if (!entries.length) {
+      return { nodes: [], errors: ["未在 YAML 中找到 proxies 节点列表"] };
+    }
+
+    const baseIndent = entries[0].indent;
+    const [parsedList] = _parseBlockSequence(entries, 0, baseIndent);
+    const nodes = [];
+    const errors = [];
+
+    for (let idx = 0; idx < parsedList.length; idx++) {
+      const item = parsedList[idx];
+      if (!_isPlainObject(item)) {
+        errors.push(`第 ${idx + 1} 个 YAML 节点格式无效`);
+        continue;
+      }
+      const type = String(item.type || "").trim().toLowerCase();
+      const server = String(item.server || "").trim();
+      const port = Number(item.port);
+      if (!type || !server || !Number.isInteger(port) || port <= 0 || port > 65535) {
+        errors.push(`第 ${idx + 1} 个 YAML 节点缺少有效的 type / server / port`);
+        continue;
+      }
+      const node = Object.assign({}, item, {
+        name: String(item.name || `${type.toUpperCase()}-${server}:${port}`).trim(),
+        type,
+        server,
+        port,
+      });
+      nodes.push(node);
+    }
+
+    return { nodes, errors };
+  }
 
   function parseLinks(rawText) {
     let text = String(rawText || "").trim();
     if (!text) {
-      return { nodes: [], raw_uris: [], errors: ["输入内容为空"] };
+      return { nodes: [], raw_uris: [], errors: ["输入内容为空"], input_format: "links" };
     }
 
-    if (!text.includes("://")) {
+    if (!text.includes("://") && !_looksLikeClashYaml(text)) {
       const decoded = tryDecodeBase64(text);
       if (decoded !== null) text = decoded.trim();
+    }
+
+    if (_looksLikeClashYaml(text)) {
+      const yamlRes = parseClashProxiesYaml(text);
+      const usedNames = Object.create(null);
+      const dedupedNodes = [];
+      for (const node of yamlRes.nodes) {
+        const baseName = node.name;
+        const count = (usedNames[baseName] || 0) + 1;
+        usedNames[baseName] = count;
+        if (count > 1) {
+          node.name = `${baseName} ${count}`;
+        }
+        dedupedNodes.push(node);
+      }
+      return {
+        nodes: dedupedNodes,
+        raw_uris: [],
+        errors: yamlRes.errors,
+        input_format: "clash_yaml",
+      };
     }
 
     const nodes = [];
@@ -1397,7 +1962,7 @@
       rawUris.push(uri);
     }
 
-    return { nodes, raw_uris: rawUris, errors };
+    return { nodes, raw_uris: rawUris, errors, input_format: "links" };
   }
 
   function summarizeNode(node) {
@@ -1438,6 +2003,8 @@
       detail = `Mieru (${node.transport || "TCP"})`;
     } else if (proto === "snell") {
       detail = `Snell v${node.version || 4}`;
+    } else if (proto === "juicity") {
+      detail = "Juicity";
     } else {
       detail = proto;
     }
@@ -1451,6 +2018,132 @@
     };
   }
 
+  const _REGION_DEFS = [
+    { code: "HK", label: "香港", flag: "🇭🇰", groupName: "🇭🇰 香港节点", re: /(?:^|[^A-Za-z])(?:HK|Hong\s*Kong|HKG)(?:$|[^A-Za-z])|香港|🇭🇰/i },
+    { code: "TW", label: "台湾", flag: "🇹🇼", groupName: "🇹🇼 台湾节点", re: /(?:^|[^A-Za-z])(?:TW|Taiwan|TPE)(?:$|[^A-Za-z])|台湾|台灣|🇹🇼/i },
+    { code: "JP", label: "日本", flag: "🇯🇵", groupName: "🇯🇵 日本节点", re: /(?:^|[^A-Za-z])(?:JP|Japan|TYO|NRT|KIX|OSA)(?:$|[^A-Za-z])|日本|东京|大阪|🇯🇵/i },
+    { code: "SG", label: "新加坡", flag: "🇸🇬", groupName: "🇸🇬 新加坡节点", re: /(?:^|[^A-Za-z])(?:SG|Singapore|SIN)(?:$|[^A-Za-z])|新加坡|狮城|🇸🇬/i },
+    { code: "US", label: "美国", flag: "🇺🇸", groupName: "🇺🇸 美国节点", re: /(?:^|[^A-Za-z])(?:US|USA|United\s*States|America|LAX|SJC|NYC|SEA)(?:$|[^A-Za-z])|美国|美國|🇺🇸/i },
+    { code: "KR", label: "韩国", flag: "🇰🇷", groupName: "🇰🇷 韩国节点", re: /(?:^|[^A-Za-z])(?:KR|Korea|ICN|SEL)(?:$|[^A-Za-z])|韩国|韓國|首尔|🇰🇷/i },
+    { code: "UK", label: "英国", flag: "🇬🇧", groupName: "🇬🇧 英国节点", re: /(?:^|[^A-Za-z])(?:UK|GB|United\s*Kingdom|Britain|London|LHR)(?:$|[^A-Za-z])|英国|英國|伦敦|🇬🇧/i },
+    { code: "DE", label: "德国", flag: "🇩🇪", groupName: "🇩🇪 德国节点", re: /(?:^|[^A-Za-z])(?:DE|Germany|Frankfurt|FRA)(?:$|[^A-Za-z])|德国|德國|法兰克福|🇩🇪/i },
+    { code: "FR", label: "法国", flag: "🇫🇷", groupName: "🇫🇷 法国节点", re: /(?:^|[^A-Za-z])(?:FR|France|Paris|CDG)(?:$|[^A-Za-z])|法国|法國|巴黎|🇫🇷/i },
+    { code: "CA", label: "加拿大", flag: "🇨🇦", groupName: "🇨🇦 加拿大节点", re: /(?:^|[^A-Za-z])(?:CA|Canada|Toronto|Vancouver|YVR|YYZ)(?:$|[^A-Za-z])|加拿大|🇨🇦/i },
+    { code: "AU", label: "澳大利亚", flag: "🇦🇺", groupName: "🇦🇺 澳大利亚节点", re: /(?:^|[^A-Za-z])(?:AU|Australia|Sydney|Melbourne|SYD)(?:$|[^A-Za-z])|澳大利亚|澳洲|悉尼|🇦🇺/i },
+    { code: "NL", label: "荷兰", flag: "🇳🇱", groupName: "🇳🇱 荷兰节点", re: /(?:^|[^A-Za-z])(?:NL|Netherlands|Amsterdam|AMS)(?:$|[^A-Za-z])|荷兰|荷蘭|🇳🇱/i },
+    { code: "IN", label: "印度", flag: "🇮🇳", groupName: "🇮🇳 印度节点", re: /(?:^|[^A-Za-z])(?:IN|India|Mumbai|BOM)(?:$|[^A-Za-z])|印度|🇮🇳/i },
+    { code: "RU", label: "俄罗斯", flag: "🇷🇺", groupName: "🇷🇺 俄罗斯节点", re: /(?:^|[^A-Za-z])(?:RU|Russia|Moscow|MOW)(?:$|[^A-Za-z])|俄罗斯|俄羅斯|🇷🇺/i },
+    { code: "TR", label: "土耳其", flag: "🇹🇷", groupName: "🇹🇷 土耳其节点", re: /(?:^|[^A-Za-z])(?:TR|Turkey|Istanbul|IST)(?:$|[^A-Za-z])|土耳其|🇹🇷/i },
+  ];
+
+  const _INFO_NODE_RE = /剩余流量|套餐到期|过期时间|官网|到期|重置|流量|订阅|失联|公告|群组|频道|距离下次|有效日期|expire|traffic|remaining/i;
+
+  function detectNodeRegion(name) {
+    const text = String(name || "");
+    for (let i = 0; i < _REGION_DEFS.length; i++) {
+      const def = _REGION_DEFS[i];
+      if (def.re.test(text)) {
+        return {
+          code: def.code,
+          label: def.label,
+          flag: def.flag,
+          groupName: def.groupName,
+          order: i,
+        };
+      }
+    }
+    return null;
+  }
+
+  function _compileFilterMatcher(pattern, label, warnings) {
+    const raw = String(pattern || "").trim();
+    if (!raw) return null;
+    try {
+      const re = new RegExp(raw, "i");
+      return (name) => re.test(name);
+    } catch (_err) {
+      warnings.push(`${label}正则表达式无效，已降级为关键词匹配`);
+      const lower = raw.toLowerCase();
+      return (name) => String(name || "").toLowerCase().includes(lower);
+    }
+  }
+
+  function processNodes(nodes, rawUris = [], options = null) {
+    const opts = _isPlainObject(options) ? options : {};
+    const hasAlignedUris = Array.isArray(rawUris) && rawUris.length === nodes.length;
+    const warnings = [];
+
+    let items = nodes.map((node, idx) => ({
+      node: JSON.parse(JSON.stringify(node)),
+      uri: hasAlignedUris ? rawUris[idx] : null,
+    }));
+
+    if (opts.filter_info_nodes) {
+      items = items.filter((item) => !_INFO_NODE_RE.test(item.node.name));
+    }
+
+    const includeMatcher = _compileFilterMatcher(opts.include_regex, "包含过滤", warnings);
+    if (includeMatcher) {
+      items = items.filter((item) => includeMatcher(item.node.name));
+    }
+
+    const excludeMatcher = _compileFilterMatcher(opts.exclude_regex, "排除过滤", warnings);
+    if (excludeMatcher) {
+      items = items.filter((item) => !excludeMatcher(item.node.name));
+    }
+
+    if (opts.deduplicate) {
+      const seen = new Set();
+      items = items.filter((item) => {
+        const n = item.node;
+        const cred = n.password || n.uuid || n.psk || n.token || "";
+        const key = `${n.type}|${n.server}|${n.port}|${cred}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+
+    if (opts.add_flag_emoji) {
+      for (const item of items) {
+        const region = detectNodeRegion(item.node.name);
+        if (region && !item.node.name.startsWith(region.flag)) {
+          item.node.name = `${region.flag} ${item.node.name}`;
+        }
+      }
+    }
+
+    const sortMode = String(opts.sort_mode || "none").toLowerCase();
+    if (sortMode === "name") {
+      items.sort((a, b) => a.node.name.localeCompare(b.node.name));
+    } else if (sortMode === "region") {
+      items.sort((a, b) => {
+        const ra = detectNodeRegion(a.node.name);
+        const rb = detectNodeRegion(b.node.name);
+        const oa = ra ? ra.order : 999;
+        const ob = rb ? rb.order : 999;
+        if (oa !== ob) return oa - ob;
+        return a.node.name.localeCompare(b.node.name);
+      });
+    } else if (sortMode === "protocol") {
+      items.sort((a, b) => {
+        const ta = String(a.node.type || "");
+        const tb = String(b.node.type || "");
+        if (ta !== tb) return ta.localeCompare(tb);
+        return a.node.name.localeCompare(b.node.name);
+      });
+    }
+
+    const resultNodes = items.map((item) => item.node);
+    const resultUris = hasAlignedUris ? items.map((item) => item.uri) : [];
+    return {
+      nodes: resultNodes,
+      raw_uris: resultUris,
+      filtered_count: nodes.length - resultNodes.length,
+      warnings,
+    };
+  }
+
   // --- Chain proxy & output generators ---
 
   const CHAIN_GROUP_FRONT = "__GROUP_FRONT__";
@@ -1459,7 +2152,19 @@
     [CHAIN_GROUP_FRONT]: "前置代理",
     [CHAIN_GROUP_AUTO]: "自动选择",
   };
-  const _RESERVED_GROUP_NAMES = new Set(["节点选择", "自动选择", "链式代理", "前置代理", "DIRECT", "REJECT"]);
+  const _RESERVED_GROUP_NAMES = new Set([
+    "节点选择",
+    "自动选择",
+    "链式代理",
+    "前置代理",
+    "广告拦截",
+    "AI 服务",
+    "流媒体",
+    "Telegram",
+    "故障转移",
+    "DIRECT",
+    "REJECT",
+  ]);
 
   function normalizeChainConfig(nodes, chainConfig) {
     if (!chainConfig || !_isPlainObject(chainConfig) || !chainConfig.enabled) {
@@ -1656,25 +2361,109 @@
     };
   }
 
-  function generateFlclashYaml(nodes, mirror = "jsdelivr", chainConfig = null) {
+  const _FAKE_IP_FILTER_LIST = [
+    "*.lan",
+    "*.local",
+    "localhost.ptlogin2.qq.com",
+    "*.msftconnecttest.com",
+    "*.msftncsi.com",
+    "time.*.com",
+    "time.*.gov",
+    "time.*.edu.cn",
+    "time.*.apple.com",
+    "ntp.*.com",
+    "+.pool.ntp.org",
+    "*.srv.nintendo.net",
+    "*.stun.playstation.net",
+    "xbox.*.microsoft.com",
+    "*.xboxlive.com",
+    "+.stun.*.*",
+    "+.stun.*.*.*",
+    "lens.l.google.com",
+  ];
+
+  function _getMirrorBaseUrl(mirror) {
+    if (mirror === "github") {
+      return "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo";
+    }
+    if (mirror === "fastly") {
+      return "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo";
+    }
+    return "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo";
+  }
+
+  function _parseCustomRules(rawRules) {
+    const lines = Array.isArray(rawRules)
+      ? rawRules
+      : String(rawRules || "").split(/\r?\n/);
+    return lines
+      .map((line) => String(line || "").trim())
+      .filter((line) => line && !line.startsWith("#"));
+  }
+
+  function generateProxiesYaml(nodes, chainConfig = null) {
+    if (!nodes || !nodes.length) {
+      throw new Error("No valid nodes to generate proxies YAML");
+    }
+    const chainInfo = buildChainProxiesAndGroups(nodes, chainConfig);
+    return dumpYaml({ proxies: [...nodes, ...chainInfo.proxies] });
+  }
+
+  function generateFlclashYaml(nodes, mirror = "jsdelivr", chainConfig = null, options = null) {
     if (!nodes || !nodes.length) {
       throw new Error("No valid nodes to generate FlClash YAML");
     }
 
-    const baseUrl =
-      mirror === "github"
-        ? "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo"
-        : "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo";
+    const opts = _isPlainObject(options) ? options : {};
+    const rulePreset = ["minimal", "standard", "global"].includes(opts.rule_preset)
+      ? opts.rule_preset
+      : "minimal";
+    const enableRegionGroups = Boolean(opts.enable_region_groups);
+    const enableFallback = Boolean(opts.enable_fallback);
+    const enableSniffer = Boolean(opts.enable_sniffer);
+    const enableTun = Boolean(opts.enable_tun);
+    const enableFakeIpFilter = Boolean(opts.enable_fake_ip_filter);
+    const blockQuic = Boolean(opts.block_quic);
+    const blockWebrtc = Boolean(opts.block_webrtc);
+    const strictIpDns = Boolean(opts.strict_ip_dns);
+    const customRules = _parseCustomRules(opts.custom_rules);
 
+    const baseUrl = _getMirrorBaseUrl(mirror);
     const nodeNames = nodes.map((n) => n.name);
     const chainInfo = buildChainProxiesAndGroups(nodes, chainConfig);
     const allProxies = [...nodes, ...chainInfo.proxies];
 
+    const regionGroups = [];
+    if (enableRegionGroups) {
+      const regionBuckets = new Map();
+      for (const node of nodes) {
+        const region = detectNodeRegion(node.name);
+        if (!region) continue;
+        if (!regionBuckets.has(region.groupName)) {
+          regionBuckets.set(region.groupName, { order: region.order, proxies: [] });
+        }
+        regionBuckets.get(region.groupName).proxies.push(node.name);
+      }
+      const sortedEntries = Array.from(regionBuckets.entries()).sort((a, b) => a[1].order - b[1].order);
+      for (const [groupName, bucket] of sortedEntries) {
+        regionGroups.push({
+          name: groupName,
+          type: "url-test",
+          proxies: bucket.proxies,
+          url: "https://www.gstatic.com/generate_204",
+          interval: 300,
+          tolerance: 50,
+        });
+      }
+    }
+    const regionGroupNames = regionGroups.map((g) => g.name);
+    const fallbackGroupNames = enableFallback ? ["故障转移"] : [];
+
     let proxyGroups;
     if (chainInfo.chain_exit_names.length) {
       const selectProxies = chainInfo.default_route
-        ? ["链式代理", "自动选择", ...nodeNames, "DIRECT"]
-        : ["自动选择", "链式代理", ...nodeNames, "DIRECT"];
+        ? ["链式代理", "自动选择", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"]
+        : ["自动选择", "链式代理", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"];
 
       proxyGroups = [
         {
@@ -1708,7 +2497,7 @@
         {
           name: "节点选择",
           type: "select",
-          proxies: ["自动选择", ...nodeNames, "DIRECT"],
+          proxies: ["自动选择", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"],
         },
         {
           name: "自动选择",
@@ -1721,6 +2510,230 @@
       ];
     }
 
+    if (enableFallback) {
+      proxyGroups.push({
+        name: "故障转移",
+        type: "fallback",
+        proxies: nodeNames,
+        url: "https://www.gstatic.com/generate_204",
+        interval: 300,
+      });
+    }
+
+    if (rulePreset === "standard") {
+      const serviceSelectProxies = ["节点选择", ...regionGroupNames, "自动选择", ...nodeNames, "DIRECT"];
+      proxyGroups.push(
+        {
+          name: "AI 服务",
+          type: "select",
+          proxies: serviceSelectProxies,
+        },
+        {
+          name: "流媒体",
+          type: "select",
+          proxies: serviceSelectProxies,
+        },
+        {
+          name: "Telegram",
+          type: "select",
+          proxies: serviceSelectProxies,
+        },
+        {
+          name: "广告拦截",
+          type: "select",
+          proxies: ["REJECT", "DIRECT"],
+        }
+      );
+    }
+
+    if (regionGroups.length) {
+      proxyGroups.push(...regionGroups);
+    }
+
+    const domesticDoh = strictIpDns
+      ? ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"]
+      : ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"];
+    const proxyServerDoh = strictIpDns
+      ? ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"]
+      : ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
+
+    const dnsConfig = {
+      enable: true,
+      ipv6: true,
+      "enhanced-mode": "fake-ip",
+      "fake-ip-range": "198.18.0.1/16",
+      "respect-rules": true,
+      "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+      "proxy-server-nameserver": proxyServerDoh,
+      "direct-nameserver": domesticDoh,
+      nameserver: [
+        "https://1.1.1.1/dns-query",
+        "https://8.8.8.8/dns-query",
+      ],
+      "nameserver-policy":
+        rulePreset === "global"
+          ? {
+              "rule-set:private-domain": [...domesticDoh],
+            }
+          : {
+              "rule-set:cn-domain,private-domain": [...domesticDoh],
+            },
+    };
+    if (enableFakeIpFilter) {
+      dnsConfig["fake-ip-filter"] = [..._FAKE_IP_FILTER_LIST];
+    }
+
+    const ruleProviders = {
+      "private-domain": {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/private.mrs`,
+        path: "./ruleset/private-domain.mrs",
+        interval: 86400,
+      },
+      "private-ip": {
+        type: "http",
+        behavior: "ipcidr",
+        format: "mrs",
+        url: `${baseUrl}/geoip/private.mrs`,
+        path: "./ruleset/private-ip.mrs",
+        interval: 86400,
+      },
+    };
+
+    if (rulePreset !== "global") {
+      ruleProviders["cn-domain"] = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/cn.mrs`,
+        path: "./ruleset/cn-domain.mrs",
+        interval: 86400,
+      };
+      ruleProviders["cn-ip"] = {
+        type: "http",
+        behavior: "ipcidr",
+        format: "mrs",
+        url: `${baseUrl}/geoip/cn.mrs`,
+        path: "./ruleset/cn-ip.mrs",
+        interval: 86400,
+      };
+    }
+
+    if (rulePreset === "standard") {
+      ruleProviders.ads = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/category-ads-all.mrs`,
+        path: "./ruleset/ads.mrs",
+        interval: 86400,
+      };
+      ruleProviders.ai = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/category-ai-!cn.mrs`,
+        path: "./ruleset/ai.mrs",
+        interval: 86400,
+      };
+      ruleProviders.youtube = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/youtube.mrs`,
+        path: "./ruleset/youtube.mrs",
+        interval: 86400,
+      };
+      ruleProviders.netflix = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/netflix.mrs`,
+        path: "./ruleset/netflix.mrs",
+        interval: 86400,
+      };
+      ruleProviders.disney = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/disney.mrs`,
+        path: "./ruleset/disney.mrs",
+        interval: 86400,
+      };
+      ruleProviders["telegram-domain"] = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/telegram.mrs`,
+        path: "./ruleset/telegram-domain.mrs",
+        interval: 86400,
+      };
+      ruleProviders["telegram-ip"] = {
+        type: "http",
+        behavior: "ipcidr",
+        format: "mrs",
+        url: `${baseUrl}/geoip/telegram.mrs`,
+        path: "./ruleset/telegram-ip.mrs",
+        interval: 86400,
+      };
+      ruleProviders.google = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/google.mrs`,
+        path: "./ruleset/google.mrs",
+        interval: 86400,
+      };
+      ruleProviders.github = {
+        type: "http",
+        behavior: "domain",
+        format: "mrs",
+        url: `${baseUrl}/geosite/github.mrs`,
+        path: "./ruleset/github.mrs",
+        interval: 86400,
+      };
+    }
+
+    const rules = [
+      "RULE-SET,private-domain,DIRECT",
+      "RULE-SET,private-ip,DIRECT,no-resolve",
+      ...customRules,
+    ];
+    if (blockQuic) {
+      rules.push("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
+    }
+    if (blockWebrtc) {
+      rules.push(
+        "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+        "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT",
+        "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
+        "DOMAIN-KEYWORD,stun,REJECT"
+      );
+    }
+    if (rulePreset === "standard") {
+      rules.push(
+        "RULE-SET,ads,广告拦截",
+        "RULE-SET,ai,AI 服务",
+        "RULE-SET,youtube,流媒体",
+        "RULE-SET,netflix,流媒体",
+        "RULE-SET,disney,流媒体",
+        "RULE-SET,telegram-domain,Telegram",
+        "RULE-SET,telegram-ip,Telegram,no-resolve",
+        "RULE-SET,google,节点选择",
+        "RULE-SET,github,节点选择",
+        "RULE-SET,cn-domain,DIRECT",
+        "RULE-SET,cn-ip,DIRECT"
+      );
+    } else if (rulePreset === "minimal") {
+      rules.push(
+        "RULE-SET,cn-domain,DIRECT",
+        "RULE-SET,cn-ip,DIRECT"
+      );
+    }
+    rules.push("MATCH,节点选择");
+
     const config = {
       "mixed-port": 7890,
       "allow-lan": false,
@@ -1730,76 +2743,42 @@
       "unified-delay": true,
       "tcp-concurrent": true,
       "find-process-mode": "strict",
-      dns: {
-        enable: true,
-        ipv6: true,
-        "enhanced-mode": "fake-ip",
-        "fake-ip-range": "198.18.0.1/16",
-        "respect-rules": true,
-        "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-        "proxy-server-nameserver": [
-          "https://223.5.5.5/dns-query",
-          "https://doh.pub/dns-query",
-        ],
-        "direct-nameserver": [
-          "https://dns.alidns.com/dns-query",
-          "https://doh.pub/dns-query",
-        ],
-        nameserver: [
-          "https://1.1.1.1/dns-query",
-          "https://8.8.8.8/dns-query",
-        ],
-        "nameserver-policy": {
-          "rule-set:cn-domain,private-domain": [
-            "https://dns.alidns.com/dns-query",
-            "https://doh.pub/dns-query",
-          ],
-        },
-      },
-      proxies: allProxies,
-      "proxy-groups": proxyGroups,
-      "rule-providers": {
-        "private-domain": {
-          type: "http",
-          behavior: "domain",
-          format: "mrs",
-          url: `${baseUrl}/geosite/private.mrs`,
-          path: "./ruleset/private-domain.mrs",
-          interval: 86400,
-        },
-        "private-ip": {
-          type: "http",
-          behavior: "ipcidr",
-          format: "mrs",
-          url: `${baseUrl}/geoip/private.mrs`,
-          path: "./ruleset/private-ip.mrs",
-          interval: 86400,
-        },
-        "cn-domain": {
-          type: "http",
-          behavior: "domain",
-          format: "mrs",
-          url: `${baseUrl}/geosite/cn.mrs`,
-          path: "./ruleset/cn-domain.mrs",
-          interval: 86400,
-        },
-        "cn-ip": {
-          type: "http",
-          behavior: "ipcidr",
-          format: "mrs",
-          url: `${baseUrl}/geoip/cn.mrs`,
-          path: "./ruleset/cn-ip.mrs",
-          interval: 86400,
-        },
-      },
-      rules: [
-        "RULE-SET,private-domain,DIRECT",
-        "RULE-SET,private-ip,DIRECT,no-resolve",
-        "RULE-SET,cn-domain,DIRECT",
-        "RULE-SET,cn-ip,DIRECT",
-        "MATCH,节点选择",
-      ],
     };
+
+    if (enableSniffer) {
+      config.profile = {
+        "store-selected": true,
+        "store-fake-ip": true,
+      };
+      config.sniffer = {
+        enable: true,
+        "force-dns-mapping": true,
+        "parse-pure-ip": true,
+        "override-destination": true,
+        sniff: {
+          HTTP: { ports: [80, "8080-8880"], "override-destination": true },
+          TLS: { ports: [443, 8443] },
+          QUIC: { ports: [443, 8443] },
+        },
+        "skip-domain": ["localhost", "*.local", "*.lan"],
+      };
+    }
+
+    if (enableTun) {
+      config.tun = {
+        enable: true,
+        stack: "mixed",
+        "auto-route": true,
+        "auto-detect-interface": true,
+        "dns-hijack": ["any:53", "tcp://any:53"],
+      };
+    }
+
+    config.dns = dnsConfig;
+    config.proxies = allProxies;
+    config["proxy-groups"] = proxyGroups;
+    config["rule-providers"] = ruleProviders;
+    config.rules = rules;
 
     return dumpYaml(config);
   }
@@ -1808,14 +2787,12 @@
     return b64EncodeStr(rawUris.join("\n"));
   }
 
-  function convertLinks(linksText, mirror = "jsdelivr", chainConfig = null) {
-    const safeMirror = mirror === "github" ? "github" : "jsdelivr";
+  function convertLinks(linksText, mirror = "jsdelivr", chainConfig = null, options = null) {
+    const safeMirror = mirror === "github" ? "github" : mirror === "fastly" ? "fastly" : "jsdelivr";
     const parsed = parseLinks(linksText);
-    const nodes = parsed.nodes;
-    const rawUris = parsed.raw_uris;
     const errors = parsed.errors;
 
-    if (!nodes.length) {
+    if (!parsed.nodes.length) {
       return {
         ok: false,
         error: "未能解析出任何有效节点",
@@ -1823,19 +2800,52 @@
       };
     }
 
+    let nodes = parsed.nodes;
+    let rawUris = parsed.raw_uris;
+    let filteredCount = 0;
+    let processWarnings = [];
+
+    if (_isPlainObject(options)) {
+      const processed = processNodes(nodes, rawUris, options);
+      nodes = processed.nodes;
+      rawUris = processed.raw_uris;
+      filteredCount = processed.filtered_count;
+      processWarnings = processed.warnings;
+    }
+
+    if (!nodes.length) {
+      return {
+        ok: false,
+        error: "过滤后无剩余有效节点",
+        errors,
+      };
+    }
+
+    const protocolStats = {};
+    for (const node of nodes) {
+      const t = node.type || "unknown";
+      protocolStats[t] = (protocolStats[t] || 0) + 1;
+    }
+
     const chainInfo = buildChainProxiesAndGroups(nodes, chainConfig);
     const normalizedChain = chainInfo.normalized_config;
-    const flclashYaml = generateFlclashYaml(nodes, safeMirror, normalizedChain);
-    const base64Sub = generateStandardSub(rawUris);
-    const rawSub = rawUris.join("\n");
+    const flclashYaml = generateFlclashYaml(nodes, safeMirror, normalizedChain, options);
+    const proxiesYaml = generateProxiesYaml(nodes, normalizedChain);
+    const base64Sub = rawUris.length ? generateStandardSub(rawUris) : "";
+    const rawSub = rawUris.length ? rawUris.join("\n") : "";
 
     return {
       ok: true,
+      input_format: parsed.input_format || "links",
       nodes: nodes.map(summarizeNode),
       raw_nodes: nodes,
+      filtered_count: filteredCount,
+      protocol_stats: protocolStats,
+      process_warnings: processWarnings,
       chains: chainInfo.summaries,
       chain_warnings: chainInfo.warnings,
       flclash_yaml: flclashYaml,
+      proxies_yaml: proxiesYaml,
       base64_sub: base64Sub,
       raw_sub: rawSub,
       errors,
@@ -1863,10 +2873,15 @@
     parseSsh,
     parseMieru,
     parseSnell,
+    parseJuicity,
+    parseClashProxiesYaml,
     parseLinks,
     summarizeNode,
+    detectNodeRegion,
+    processNodes,
     normalizeChainConfig,
     buildChainProxiesAndGroups,
+    generateProxiesYaml,
     generateFlclashYaml,
     generateStandardSub,
     convertLinks,

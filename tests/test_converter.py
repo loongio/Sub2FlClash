@@ -258,6 +258,231 @@ assertEq(infoDyn.front_group_proxies, ["HK", "SG"]);
 assertEq(infoDyn.chain_exit_names, ["动态前置US", "自动前置SG", "HK 2"]);
 """)
 
+    def test_extended_protocols_and_edge_cases(self) -> None:
+        self._run_js("""
+const C = Sub2FlClash;
+
+const juicity = C.parseJuicity(
+  "juicity://11111111-2222-3333-4444-555555555555:jpass@juicy.example.com:8443" +
+  "?sni=juicy.example.com&congestion_control=bbr&allow_insecure=1&pinned_certchain_sha256=sha256/xyz#JuicityNode"
+);
+assertEq(juicity.type, "juicity");
+assertEq(juicity.uuid, "11111111-2222-3333-4444-555555555555");
+assertEq(juicity.password, "jpass");
+assertEq(juicity["congestion-control"], "bbr");
+assert(juicity["skip-cert-verify"] === true);
+assertEq(juicity.fingerprint, "sha256/xyz");
+assertEq(C.summarizeNode(juicity).detail, "Juicity");
+
+const vlessEd = C.parseVless(
+  "vless://11111111-2222-3333-4444-555555555555@ws.example.com:443" +
+  "?security=tls&type=ws&host=cdn.example.com&path=%2Fws%3Fed%3D2048#VlessED"
+);
+assertEq(vlessEd.servername, "cdn.example.com");
+assertEq(vlessEd["ws-opts"], {
+  path: "/ws",
+  headers: { Host: "cdn.example.com" },
+  "max-early-data": 2048,
+  "early-data-header-name": "Sec-WebSocket-Protocol",
+});
+
+const vlessTcpHttp = C.parseVless(
+  "vless://11111111-2222-3333-4444-555555555555@http.example.com:80" +
+  "?type=tcp&headerType=http&host=a.com,b.com&path=%2Fdl#VlessHTTP"
+);
+assertEq(vlessTcpHttp.network, "http");
+assertEq(vlessTcpHttp["http-opts"], { path: ["/dl"], headers: { Host: ["a.com", "b.com"] } });
+
+const vmessUriWs = C.parseVmess(
+  "vmess://11111111-2222-3333-4444-555555555555@vm.example.com:443" +
+  "?type=ws&security=tls&host=vmcdn.example.com&path=%2Fchat%3Fed%3D1024&fp=chrome&alpn=h2,http/1.1#VMessURI"
+);
+assertEq(vmessUriWs.servername, "vmcdn.example.com");
+assertEq(vmessUriWs["client-fingerprint"], "chrome");
+assertEq(vmessUriWs.alpn, ["h2", "http/1.1"]);
+assertEq(vmessUriWs["ws-opts"]["max-early-data"], 1024);
+
+const trojanReality = C.parseTrojan(
+  "trojan://tpass@tr.example.com:443?security=reality&pbk=PubKey123&sid=01ab&sni=www.apple.com#TrojanReality"
+);
+assertEq(trojanReality["client-fingerprint"], "chrome");
+assertEq(trojanReality["reality-opts"], { "public-key": "PubKey123", "short-id": "01ab" });
+
+const trojanH2 = C.parseTrojan(
+  "trojan://tpass@tr.example.com:443?type=h2&host=h1.example.com,h2.example.com&path=%2Fh2#TrojanH2"
+);
+assertEq(trojanH2.network, "h2");
+assertEq(trojanH2["h2-opts"], { path: "/h2", host: ["h1.example.com", "h2.example.com"] });
+
+const ssExt = C.parseSs(
+  "ss://" + C.b64EncodeStr("aes-256-gcm:pw").replace(/=+$/, "") + "@ss.example.com:443" +
+  "?tfo=1&uot=1&plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Btls%3Bhost%3Dss.example.com%3Bskip-cert-verify%3D1%3Bmux%3D0#SSExt"
+);
+assert(ssExt.tfo === true);
+assert(ssExt["udp-over-tcp"] === true);
+assert(ssExt["plugin-opts"]["skip-cert-verify"] === true);
+assert(ssExt["plugin-opts"].mux === false);
+
+const hy2Ext = C.parseHy2("hy2://pw@hy.example.com:443?hop-interval=30&cwnd=100#HY2Ext");
+assertEq(hy2Ext["hop-interval"], 30);
+assertEq(hy2Ext.cwnd, 100);
+
+const tuicExt = C.parseTuic(
+  "tuic://11111111-2222-3333-4444-555555555555:pw@tuic.example.com:443" +
+  "?heartbeat-interval=10000&request-timeout=8000&max-udp-relay-packet-size=1500#TuicExt"
+);
+assertEq(tuicExt["heartbeat-interval"], 10000);
+assertEq(tuicExt["request-timeout"], 8000);
+assertEq(tuicExt["max-udp-relay-packet-size"], 1500);
+""")
+
+    def test_clash_yaml_input_parsing(self) -> None:
+        self._run_js("""
+const C = Sub2FlClash;
+
+const clashYaml = `
+mixed-port: 7890
+proxies:
+  # inline flow object
+  - { name: "HK Flow", type: ss, server: hk.example.com, port: 443, cipher: aes-256-gcm, password: "pw1", plugin: obfs, plugin-opts: { mode: tls, host: bing.com } }
+  # block-style object
+  - name: JP Block
+    type: vless
+    server: jp.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    tls: true
+    network: ws
+    ws-opts:
+      path: /ws
+      headers:
+        Host: jp.example.com
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - HK Flow
+      - JP Block
+rules:
+  - MATCH,PROXY
+`;
+
+const parsed = C.parseLinks(clashYaml);
+assertEq(parsed.input_format, "clash_yaml");
+assertEq(parsed.errors.length, 0);
+assertEq(parsed.nodes.length, 2);
+assertEq(parsed.nodes[0].name, "HK Flow");
+assertEq(parsed.nodes[0]["plugin-opts"], { mode: "tls", host: "bing.com" });
+assertEq(parsed.nodes[1].name, "JP Block");
+assertEq(parsed.nodes[1]["ws-opts"].headers.Host, "jp.example.com");
+
+const conv = C.convertLinks(clashYaml, "jsdelivr");
+assert(conv.ok === true);
+assertEq(conv.input_format, "clash_yaml");
+assertEq(conv.base64_sub, "");
+assertEq(conv.raw_sub, "");
+assert(conv.proxies_yaml.includes("HK Flow"));
+assert(conv.flclash_yaml.includes("JP Block"));
+""")
+
+    def test_node_processing_pipeline(self) -> None:
+        self._run_js("""
+const C = Sub2FlClash;
+
+assertEq(C.detectNodeRegion("Singapore 01").code, "SG");
+assertEq(C.detectNodeRegion("Hong Kong BGP").code, "HK");
+assertEq(C.detectNodeRegion("India Mumbai").code, "IN");
+
+const rawLinks = [
+  "hy2://pw@info.example.com:443#剩余流量：50GB",
+  "hy2://pw@hk.example.com:443#Hong Kong 01",
+  "hy2://pw@hk.example.com:443#HK Duplicate",
+  "vless://11111111-2222-3333-4444-555555555555@jp.example.com:443?security=reality&pbk=PubKey#🇯🇵 Tokyo 01",
+  "trojan://tpw@us.example.com:443#US Test Node",
+  "trojan://tpw@sg.example.com:443#Singapore 02",
+].join("\\n");
+
+const conv = C.convertLinks(rawLinks, "jsdelivr", null, {
+  filter_info_nodes: true,
+  deduplicate: true,
+  add_flag_emoji: true,
+  exclude_regex: "Test",
+  sort_mode: "region",
+});
+
+assert(conv.ok === true);
+assertEq(conv.filtered_count, 3);
+assertEq(conv.nodes.map((n) => n.name), [
+  "🇭🇰 Hong Kong 01",
+  "🇯🇵 Tokyo 01",
+  "🇸🇬 Singapore 02",
+]);
+
+const parsed = C.parseLinks(rawLinks);
+const badRegexRes = C.processNodes(parsed.nodes, parsed.raw_uris, {
+  include_regex: "[invalid",
+});
+assertEq(badRegexRes.warnings.length, 1);
+""")
+
+    def test_rule_presets_and_mihomo_options(self) -> None:
+        self._run_js("""
+const C = Sub2FlClash;
+
+const links = [
+  "hy2://pw@hk.example.com:443#HK-01",
+  "vless://11111111-2222-3333-4444-555555555555@jp.example.com:443?security=reality&pbk=PubKey#JP-01",
+  "trojan://tpw@us.example.com:443#US-01",
+].join("\\n");
+
+const stdRes = C.convertLinks(links, "fastly", null, {
+  rule_preset: "standard",
+  enable_region_groups: true,
+  enable_fallback: true,
+  enable_sniffer: true,
+  enable_tun: true,
+  enable_fake_ip_filter: true,
+  custom_rules: "DOMAIN-SUFFIX,example.org,DIRECT\\n# comment",
+});
+
+assert(stdRes.ok === true);
+assert(stdRes.flclash_yaml.includes("https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ai-!cn.mrs"));
+assert(stdRes.flclash_yaml.includes("AI 服务"));
+assert(stdRes.flclash_yaml.includes("流媒体"));
+assert(stdRes.flclash_yaml.includes("广告拦截"));
+assert(stdRes.flclash_yaml.includes("故障转移"));
+assert(stdRes.flclash_yaml.includes("🇭🇰 香港节点"));
+assert(stdRes.flclash_yaml.includes("sniffer:"));
+assert(stdRes.flclash_yaml.includes("tun:"));
+assert(stdRes.flclash_yaml.includes("fake-ip-filter:"));
+assert(stdRes.flclash_yaml.includes("DOMAIN-SUFFIX,example.org,DIRECT"));
+assert(stdRes.proxies_yaml.includes("proxies:"));
+assertEq(stdRes.protocol_stats, { hysteria2: 1, vless: 1, trojan: 1 });
+
+const globalRes = C.convertLinks(links, "github", null, {
+  rule_preset: "global",
+});
+assert(globalRes.ok === true);
+assert(!globalRes.flclash_yaml.includes("cn-domain"));
+assert(globalRes.flclash_yaml.includes("private-domain"));
+assert(globalRes.flclash_yaml.includes('- "MATCH,节点选择"'));
+
+const antiLeakRes = C.convertLinks(links, "jsdelivr", null, {
+  block_quic: true,
+  block_webrtc: true,
+  strict_ip_dns: true,
+});
+assert(antiLeakRes.ok === true);
+assert(antiLeakRes.flclash_yaml.includes("AND,((NETWORK,UDP),(DST-PORT,443)),REJECT"));
+assert(antiLeakRes.flclash_yaml.includes("AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT"));
+assert(antiLeakRes.flclash_yaml.includes("AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT"));
+assert(antiLeakRes.flclash_yaml.includes("AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT"));
+assert(antiLeakRes.flclash_yaml.includes("DOMAIN-KEYWORD,stun,REJECT"));
+assert(antiLeakRes.flclash_yaml.includes("https://1.12.12.12/dns-query"));
+assert(!antiLeakRes.flclash_yaml.includes("doh.pub"));
+assert(!antiLeakRes.flclash_yaml.includes("dns.alidns.com"));
+""")
+
 
 class TestStaticServer(unittest.TestCase):
     def setUp(self) -> None:
