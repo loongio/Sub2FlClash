@@ -483,6 +483,109 @@ assert(!antiLeakRes.flclash_yaml.includes("doh.pub"));
 assert(!antiLeakRes.flclash_yaml.includes("dns.alidns.com"));
 """)
 
+    def test_dns_inspection_anti_leak_and_anti_hang(self) -> None:
+        self._run_js("""
+const C = Sub2FlClash;
+const links = [
+  "hy2://pw@hk.example.com:443#HK-01",
+  "vless://11111111-2222-3333-4444-555555555555@jp.example.com:443?security=reality&pbk=PubKey#JP-01",
+].join("\\n");
+
+// Default safe options: ipv6 off, cn-ip no-resolve, #DIRECT, prefer-h3 false, keep-alive, no 自动选择
+const defRes = C.convertLinks(links, "jsdelivr");
+assert(defRes.ok === true);
+assert(defRes.flclash_yaml.includes("ipv6: false"));
+assert(defRes.flclash_yaml.includes("cache-algorithm: arc"));
+assert(defRes.flclash_yaml.includes("prefer-h3: false"));
+assert(defRes.flclash_yaml.includes("keep-alive-idle: 15"));
+assert(defRes.flclash_yaml.includes("keep-alive-interval: 15"));
+assert(!defRes.flclash_yaml.includes("自动选择"));
+assert(defRes.flclash_yaml.includes("https://dns.alidns.com/dns-query#DIRECT"));
+assert(defRes.flclash_yaml.includes("https://doh.pub/dns-query#DIRECT"));
+assert(defRes.flclash_yaml.includes('- "RULE-SET,cn-ip,DIRECT,no-resolve"'));
+assert(defRes.dns_yaml.includes("enhanced-mode: fake-ip"));
+assertEq(defRes.dns_summary.ipv6, false);
+assertEq(defRes.dns_summary.prefer_h3, false);
+assertEq(defRes.dns_summary.cache_algorithm, "arc");
+
+// enable_fallback / enable_region_groups still emit lazy: true
+const lazyRes = C.convertLinks(links, "jsdelivr", null, {
+  enable_fallback: true,
+  enable_region_groups: true,
+});
+assert(lazyRes.flclash_yaml.includes("lazy: true"));
+assert(!lazyRes.flclash_yaml.includes("自动选择"));
+
+// Chain proxy hides landing node from 节点选择 and keeps only 节点选择 & 链式代理
+const chainLinks = [
+  "hy2://pw@hk.example.com:443#HK",
+  "vless://11111111-2222-3333-4444-555555555555@us.example.com:443?security=reality&pbk=PubKey#US",
+].join("\\n");
+const chainRes = C.convertLinks(chainLinks, "jsdelivr", {
+  enabled: true,
+  default_route: true,
+  chains: [{ name: "HK2US", hops: ["HK", "US"] }],
+});
+assert(chainRes.ok === true);
+assert(!chainRes.flclash_yaml.includes("自动选择"));
+const groupSection = chainRes.flclash_yaml.split("proxy-groups:")[1].split("rule-providers:")[0];
+const selectSection = groupSection.split('- name: "链式代理"')[0];
+assert(selectSection.includes('"链式代理"'));
+assert(selectSection.includes("- HK"));
+assert(!selectSection.includes("- US"));
+assert(groupSection.includes("- HK2US"));
+
+// enable_ipv6, strict_ip_dns, block_webrtc, enable_fake_ip_filter, enable_tun, global preset
+const hardRes = C.convertLinks(links, "jsdelivr", null, {
+  rule_preset: "global",
+  enable_ipv6: true,
+  strict_ip_dns: true,
+  block_webrtc: true,
+  block_quic: true,
+  enable_fake_ip_filter: true,
+  enable_tun: true,
+});
+assert(hardRes.ok === true);
+assert(hardRes.flclash_yaml.includes("ipv6: true"));
+assert(hardRes.flclash_yaml.includes("https://223.5.5.5/dns-query#DIRECT"));
+assert(hardRes.flclash_yaml.includes("https://1.12.12.12/dns-query#DIRECT"));
+assert(hardRes.flclash_yaml.includes("AND,((NETWORK,TCP),(DST-PORT,3478)),REJECT"));
+assert(hardRes.flclash_yaml.includes("AND,((NETWORK,TCP),(DST-PORT,5349)),REJECT"));
+assert(hardRes.flclash_yaml.includes("strict-route: true"));
+assert(hardRes.flclash_yaml.includes("captive.apple.com"));
+assert(!hardRes.flclash_yaml.includes("+.stun.*.*"));
+
+const checksById = Object.fromEntries(hardRes.dns_summary.checks.map((c) => [c.id, c]));
+assertEq(checksById["strict-ip-dns"].status, "ok");
+assertEq(checksById["ipv6"].status, "warn");
+assertEq(checksById["webrtc"].status, "ok");
+assertEq(checksById["quic"].status, "ok");
+assertEq(checksById["tun"].status, "ok");
+assertEq(checksById["fake-ip-filter"].status, "ok");
+
+// Redir-Host mode
+const redirRes = C.convertLinks(links, "jsdelivr", null, {
+  dns_mode: "redir-host",
+  enable_fake_ip_filter: true,
+});
+assert(redirRes.ok === true);
+assert(redirRes.flclash_yaml.includes("enhanced-mode: redir-host"));
+assert(!redirRes.flclash_yaml.includes("fake-ip-range:"));
+assert(!redirRes.flclash_yaml.includes("fake-ip-filter:"));
+assert(redirRes.flclash_yaml.includes("fallback-filter:"));
+assertEq(redirRes.dns_summary.enhanced_mode, "redir-host");
+assertEq(redirRes.dns_summary.fake_ip_range, null);
+assert(!redirRes.flclash_yaml.includes("support-x25519mlkem768"));
+
+// enable_reality_mlkem768: true adds support-x25519mlkem768 only to Reality nodes without mutating raw_nodes
+const mlkemRes = C.convertLinks(links, "jsdelivr", null, {
+  enable_reality_mlkem768: true,
+});
+assert(mlkemRes.ok === true);
+assert(mlkemRes.flclash_yaml.includes("support-x25519mlkem768: true"));
+assert(mlkemRes.raw_nodes[1]["reality-opts"]["support-x25519mlkem768"] === undefined);
+""")
+
 
 class TestStaticServer(unittest.TestCase):
     def setUp(self) -> None:
@@ -507,6 +610,9 @@ class TestStaticServer(unittest.TestCase):
             html = resp.read().decode("utf-8")
             self.assertIn("./converter.js", html)
             self.assertIn("chainModal", html)
+            self.assertIn("dnsFlowGrid", html)
+            self.assertIn("dnsChecksGrid", html)
+            self.assertNotIn("advanced-panel", html)
             for forbidden in ("/api/convert", "/api/parse", "localStorage", "sessionStorage", "fetch("):
                 self.assertNotIn(forbidden, html)
 
