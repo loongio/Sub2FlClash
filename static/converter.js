@@ -2365,8 +2365,12 @@
     "*.lan",
     "*.local",
     "localhost.ptlogin2.qq.com",
+    "localhost.sec.qq.com",
     "*.msftconnecttest.com",
     "*.msftncsi.com",
+    "captive.apple.com",
+    "connectivitycheck.gstatic.com",
+    "*.connectivitycheck.gstatic.com",
     "time.*.com",
     "time.*.gov",
     "time.*.edu.cn",
@@ -2381,6 +2385,7 @@
     "+.stun.*.*.*",
     "lens.l.google.com",
   ];
+  const _STUN_FAKE_IP_ENTRIES = new Set(["+.stun.*.*", "+.stun.*.*.*"]);
 
   function _getMirrorBaseUrl(mirror) {
     if (mirror === "github") {
@@ -2409,6 +2414,156 @@
     return dumpYaml({ proxies: [...nodes, ...chainInfo.proxies] });
   }
 
+  function buildDnsConfig(rulePreset, options = null) {
+    const opts = _isPlainObject(options) ? options : {};
+    const enableIpv6 = Boolean(opts.enable_ipv6);
+    const dnsMode = opts.dns_mode === "redir-host" ? "redir-host" : "fake-ip";
+    const enableFakeIpFilter = Boolean(opts.enable_fake_ip_filter);
+    const blockWebrtc = Boolean(opts.block_webrtc);
+    const strictIpDns = Boolean(opts.strict_ip_dns);
+
+    const domesticDoh = strictIpDns
+      ? ["https://223.5.5.5/dns-query#DIRECT", "https://1.12.12.12/dns-query#DIRECT"]
+      : ["https://dns.alidns.com/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"];
+    const proxyServerDoh = strictIpDns
+      ? ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"]
+      : ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
+
+    const dnsConfig = {
+      enable: true,
+      "cache-algorithm": "arc",
+      "prefer-h3": false,
+      ipv6: enableIpv6,
+      "enhanced-mode": dnsMode,
+      "respect-rules": true,
+      "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+      "proxy-server-nameserver": proxyServerDoh,
+      "direct-nameserver": [...domesticDoh],
+      nameserver: [
+        "https://1.1.1.1/dns-query",
+        "https://8.8.8.8/dns-query",
+      ],
+      "nameserver-policy":
+        rulePreset === "global"
+          ? {
+              "rule-set:private-domain": [...domesticDoh],
+            }
+          : {
+              "rule-set:cn-domain,private-domain": [...domesticDoh],
+            },
+    };
+
+    if (dnsMode === "fake-ip") {
+      dnsConfig["fake-ip-range"] = "198.18.0.1/16";
+      if (enableFakeIpFilter) {
+        dnsConfig["fake-ip-filter"] = blockWebrtc
+          ? _FAKE_IP_FILTER_LIST.filter((entry) => !_STUN_FAKE_IP_ENTRIES.has(entry))
+          : [..._FAKE_IP_FILTER_LIST];
+      }
+    } else {
+      dnsConfig.fallback = [
+        "https://1.1.1.1/dns-query",
+        "https://8.8.8.8/dns-query",
+      ];
+      dnsConfig["fallback-filter"] = {
+        geoip: true,
+        "geoip-code": "CN",
+        ipcidr: ["240.0.0.0/4"],
+      };
+    }
+
+    return dnsConfig;
+  }
+
+  function buildDnsSummary(dnsConfig, options = null, rulePreset = "minimal") {
+    const opts = _isPlainObject(options) ? options : {};
+    const dnsMode = dnsConfig["enhanced-mode"] || "fake-ip";
+    const enableIpv6 = Boolean(dnsConfig.ipv6);
+    const strictIpDns = Boolean(opts.strict_ip_dns);
+    const blockWebrtc = Boolean(opts.block_webrtc);
+    const blockQuic = Boolean(opts.block_quic);
+    const enableTun = Boolean(opts.enable_tun);
+    const fakeIpFilterList = Array.isArray(dnsConfig["fake-ip-filter"]) ? dnsConfig["fake-ip-filter"] : [];
+
+    const checks = [
+      {
+        id: "dns-split",
+        label: "DNS 分流与防卡死",
+        status: "ok",
+        detail: "已开启 respect-rules、#DIRECT 直连防回环、cn-ip,no-resolve、prefer-h3: false 及 TCP keep-alive",
+      },
+      {
+        id: "strict-ip-dns",
+        label: "纯 IP 加密 DNS",
+        status: strictIpDns ? "ok" : "warn",
+        detail: strictIpDns
+          ? "已使用纯 IP DoH (223.5.5.5 / 1.12.12.12)，消除域名明文引导泄露"
+          : "当前使用域名 DoH，建议开启纯 IP 加密 DNS 以避免引导期明文解析",
+      },
+      {
+        id: "ipv6",
+        label: "IPv6 防泄露与防卡顿",
+        status: !enableIpv6 ? "ok" : "warn",
+        detail: !enableIpv6
+          ? "已关闭 IPv6，避免双栈 AAAA 卡顿及无 IPv6 节点时的真实 IPv6 泄露"
+          : "已开启 IPv6；若机场节点不支持 IPv6，可能导致网页卡死或真实 IPv6 泄露",
+      },
+      {
+        id: "webrtc",
+        label: "WebRTC STUN 防泄露",
+        status: blockWebrtc ? "ok" : "warn",
+        detail: blockWebrtc
+          ? "已拦截 UDP/TCP 3478/5349/19302 及 STUN 域名探测"
+          : "未开启 WebRTC 拦截，浏览器可能通过 STUN 探测暴露本机真实 IP",
+      },
+      {
+        id: "quic",
+        label: "QUIC (UDP 443) 拦截",
+        status: blockQuic ? "ok" : "info",
+        detail: blockQuic
+          ? "已拦截 UDP 443，强制回退 TCP/TLS 以减少运营商 UDP 限速导致的卡死"
+          : "未禁用 QUIC；若浏览器加载缓慢或频繁卡死，建议开启禁用 QUIC",
+      },
+      {
+        id: "tun",
+        label: "TUN 全局接管",
+        status: enableTun ? "ok" : "info",
+        detail: enableTun
+          ? "已开启 TUN + strict-route，防止流量绕过代理从物理网卡直出泄露"
+          : "未开启 TUN 模式（当前依赖系统代理），部分不走系统代理的应用可能直连泄露",
+      },
+      {
+        id: "fake-ip-filter",
+        label: "Fake-IP 过滤",
+        status: dnsMode === "redir-host" ? "info" : fakeIpFilterList.length > 0 ? "ok" : "warn",
+        detail:
+          dnsMode === "redir-host"
+            ? "当前为 Redir-Host 模式，未使用 Fake-IP（适合网络连通性排查）"
+            : fakeIpFilterList.length > 0
+              ? `已启用 ${fakeIpFilterList.length} 条 Fake-IP 过滤规则（含系统连通性检测域名）`
+              : "未开启 Fake-IP 过滤，部分系统连通性检测或本地服务可能异常",
+      },
+    ];
+
+    return {
+      rule_preset: rulePreset,
+      enhanced_mode: dnsMode,
+      ipv6: enableIpv6,
+      respect_rules: Boolean(dnsConfig["respect-rules"]),
+      prefer_h3: Boolean(dnsConfig["prefer-h3"]),
+      cache_algorithm: dnsConfig["cache-algorithm"] || "arc",
+      fake_ip_range: dnsConfig["fake-ip-range"] || null,
+      fake_ip_filter_count: fakeIpFilterList.length,
+      default_nameserver: [...(dnsConfig["default-nameserver"] || [])],
+      proxy_server_nameserver: [...(dnsConfig["proxy-server-nameserver"] || [])],
+      direct_nameserver: [...(dnsConfig["direct-nameserver"] || [])],
+      nameserver: [...(dnsConfig.nameserver || [])],
+      nameserver_policy: dnsConfig["nameserver-policy"] || {},
+      checks,
+      dns_yaml: dumpYaml({ dns: dnsConfig }),
+    };
+  }
+
   function generateFlclashYaml(nodes, mirror = "jsdelivr", chainConfig = null, options = null) {
     if (!nodes || !nodes.length) {
       throw new Error("No valid nodes to generate FlClash YAML");
@@ -2422,16 +2577,30 @@
     const enableFallback = Boolean(opts.enable_fallback);
     const enableSniffer = Boolean(opts.enable_sniffer);
     const enableTun = Boolean(opts.enable_tun);
-    const enableFakeIpFilter = Boolean(opts.enable_fake_ip_filter);
+    const enableIpv6 = Boolean(opts.enable_ipv6);
+    const enableRealityMlkem768 = Boolean(opts.enable_reality_mlkem768);
     const blockQuic = Boolean(opts.block_quic);
     const blockWebrtc = Boolean(opts.block_webrtc);
-    const strictIpDns = Boolean(opts.strict_ip_dns);
     const customRules = _parseCustomRules(opts.custom_rules);
 
     const baseUrl = _getMirrorBaseUrl(mirror);
     const nodeNames = nodes.map((n) => n.name);
     const chainInfo = buildChainProxiesAndGroups(nodes, chainConfig);
-    const allProxies = [...nodes, ...chainInfo.proxies];
+    const rawProxies = [...nodes, ...chainInfo.proxies];
+    const allProxies = enableRealityMlkem768
+      ? rawProxies.map((p) => {
+          if (_isPlainObject(p["reality-opts"])) {
+            return {
+              ...p,
+              "reality-opts": {
+                ...p["reality-opts"],
+                "support-x25519mlkem768": true,
+              },
+            };
+          }
+          return p;
+        })
+      : rawProxies;
 
     const regionGroups = [];
     if (enableRegionGroups) {
@@ -2453,17 +2622,22 @@
           url: "https://www.gstatic.com/generate_204",
           interval: 300,
           tolerance: 50,
+          lazy: true,
         });
       }
     }
     const regionGroupNames = regionGroups.map((g) => g.name);
     const fallbackGroupNames = enableFallback ? ["故障转移"] : [];
+    const chainLandingNodes = new Set(chainInfo.summaries.map((s) => s.exit_node));
+    const selectableNodeNames = chainLandingNodes.size
+      ? nodeNames.filter((n) => !chainLandingNodes.has(n))
+      : nodeNames;
 
     let proxyGroups;
     if (chainInfo.chain_exit_names.length) {
       const selectProxies = chainInfo.default_route
-        ? ["链式代理", "自动选择", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"]
-        : ["自动选择", "链式代理", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"];
+        ? ["链式代理", ...regionGroupNames, ...fallbackGroupNames, ...selectableNodeNames, "DIRECT"]
+        : [...regionGroupNames, ...fallbackGroupNames, ...selectableNodeNames, "链式代理", "DIRECT"];
 
       proxyGroups = [
         {
@@ -2484,28 +2658,12 @@
           proxies: chainInfo.front_group_proxies,
         });
       }
-      proxyGroups.push({
-        name: "自动选择",
-        type: "url-test",
-        proxies: nodeNames,
-        url: "https://www.gstatic.com/generate_204",
-        interval: 300,
-        tolerance: 50,
-      });
     } else {
       proxyGroups = [
         {
           name: "节点选择",
           type: "select",
-          proxies: ["自动选择", ...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"],
-        },
-        {
-          name: "自动选择",
-          type: "url-test",
-          proxies: nodeNames,
-          url: "https://www.gstatic.com/generate_204",
-          interval: 300,
-          tolerance: 50,
+          proxies: [...regionGroupNames, ...fallbackGroupNames, ...nodeNames, "DIRECT"],
         },
       ];
     }
@@ -2517,11 +2675,12 @@
         proxies: nodeNames,
         url: "https://www.gstatic.com/generate_204",
         interval: 300,
+        lazy: true,
       });
     }
 
     if (rulePreset === "standard") {
-      const serviceSelectProxies = ["节点选择", ...regionGroupNames, "自动选择", ...nodeNames, "DIRECT"];
+      const serviceSelectProxies = ["节点选择", ...regionGroupNames, ...selectableNodeNames, "DIRECT"];
       proxyGroups.push(
         {
           name: "AI 服务",
@@ -2550,38 +2709,7 @@
       proxyGroups.push(...regionGroups);
     }
 
-    const domesticDoh = strictIpDns
-      ? ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"]
-      : ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"];
-    const proxyServerDoh = strictIpDns
-      ? ["https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"]
-      : ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"];
-
-    const dnsConfig = {
-      enable: true,
-      ipv6: true,
-      "enhanced-mode": "fake-ip",
-      "fake-ip-range": "198.18.0.1/16",
-      "respect-rules": true,
-      "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-      "proxy-server-nameserver": proxyServerDoh,
-      "direct-nameserver": domesticDoh,
-      nameserver: [
-        "https://1.1.1.1/dns-query",
-        "https://8.8.8.8/dns-query",
-      ],
-      "nameserver-policy":
-        rulePreset === "global"
-          ? {
-              "rule-set:private-domain": [...domesticDoh],
-            }
-          : {
-              "rule-set:cn-domain,private-domain": [...domesticDoh],
-            },
-    };
-    if (enableFakeIpFilter) {
-      dnsConfig["fake-ip-filter"] = [..._FAKE_IP_FILTER_LIST];
-    }
+    const dnsConfig = buildDnsConfig(rulePreset, opts);
 
     const ruleProviders = {
       "private-domain": {
@@ -2709,6 +2837,8 @@
         "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
         "AND,((NETWORK,UDP),(DST-PORT,5349)),REJECT",
         "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
+        "AND,((NETWORK,TCP),(DST-PORT,3478)),REJECT",
+        "AND,((NETWORK,TCP),(DST-PORT,5349)),REJECT",
         "DOMAIN-KEYWORD,stun,REJECT"
       );
     }
@@ -2724,12 +2854,12 @@
         "RULE-SET,google,节点选择",
         "RULE-SET,github,节点选择",
         "RULE-SET,cn-domain,DIRECT",
-        "RULE-SET,cn-ip,DIRECT"
+        "RULE-SET,cn-ip,DIRECT,no-resolve"
       );
     } else if (rulePreset === "minimal") {
       rules.push(
         "RULE-SET,cn-domain,DIRECT",
-        "RULE-SET,cn-ip,DIRECT"
+        "RULE-SET,cn-ip,DIRECT,no-resolve"
       );
     }
     rules.push("MATCH,节点选择");
@@ -2739,9 +2869,11 @@
       "allow-lan": false,
       mode: "rule",
       "log-level": "info",
-      ipv6: true,
+      ipv6: enableIpv6,
       "unified-delay": true,
       "tcp-concurrent": true,
+      "keep-alive-idle": 15,
+      "keep-alive-interval": 15,
       "find-process-mode": "strict",
     };
 
@@ -2769,6 +2901,7 @@
         enable: true,
         stack: "mixed",
         "auto-route": true,
+        "strict-route": true,
         "auto-detect-interface": true,
         "dns-hijack": ["any:53", "tcp://any:53"],
       };
@@ -2827,10 +2960,16 @@
       protocolStats[t] = (protocolStats[t] || 0) + 1;
     }
 
+    const opts = _isPlainObject(options) ? options : {};
+    const rulePreset = ["minimal", "standard", "global"].includes(opts.rule_preset)
+      ? opts.rule_preset
+      : "minimal";
     const chainInfo = buildChainProxiesAndGroups(nodes, chainConfig);
     const normalizedChain = chainInfo.normalized_config;
-    const flclashYaml = generateFlclashYaml(nodes, safeMirror, normalizedChain, options);
+    const flclashYaml = generateFlclashYaml(nodes, safeMirror, normalizedChain, opts);
     const proxiesYaml = generateProxiesYaml(nodes, normalizedChain);
+    const dnsConfig = buildDnsConfig(rulePreset, opts);
+    const dnsSummary = buildDnsSummary(dnsConfig, opts, rulePreset);
     const base64Sub = rawUris.length ? generateStandardSub(rawUris) : "";
     const rawSub = rawUris.length ? rawUris.join("\n") : "";
 
@@ -2844,6 +2983,8 @@
       process_warnings: processWarnings,
       chains: chainInfo.summaries,
       chain_warnings: chainInfo.warnings,
+      dns_summary: dnsSummary,
+      dns_yaml: dnsSummary.dns_yaml,
       flclash_yaml: flclashYaml,
       proxies_yaml: proxiesYaml,
       base64_sub: base64Sub,
@@ -2883,6 +3024,7 @@
     buildChainProxiesAndGroups,
     generateProxiesYaml,
     generateFlclashYaml,
+    buildDnsSummary,
     generateStandardSub,
     convertLinks,
   };

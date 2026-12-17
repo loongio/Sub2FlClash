@@ -27,12 +27,13 @@
 - **节点筛选、去重、国旗与地区分组**：
   - 支持过滤机场信息/到期/流量节点、正则/关键词包含与排除、节点去重、自动添加国旗 Emoji、按名称/地区/协议排序。
   - 支持自动生成地区 `url-test` 测速分组与 `fallback` 故障转移分组。
-- **Mihomo 内核增强选项与多格式导出**：
-  - 可选开启域名嗅探 (`sniffer` + `profile.store-selected`)、`fake-ip-filter` 与 `tun` 虚拟网卡模式。
-  - 可选开启防泄露选项：**禁用 QUIC (UDP 443)**、**拦截 WebRTC STUN 探测**、**纯 IP 加密 DNS**（使用 `223.5.5.5` / `1.12.12.12` DoH，消除域名明文引导解析）。
-  - 支持导出完整 `flclash.yaml`、仅节点列表 `proxies.yaml`、标准 Base64 订阅与原始节点链接。
-- **国内外 DNS 分流**：开启 `respect-rules: true`，国内/私有域名走阿里/腾讯 DoH，海外域名走 `1.1.1.1` / `8.8.8.8` DoH 并经代理节点解析，`proxy-server-nameserver` 独立解析节点域名防止回环。
-- **链式代理 (`dialer-proxy`)**：支持在网页端可视化配置 2 跳及多跳（3 跳及以上）链式代理，支持动态「前置代理」或「自动选择」策略组作为前置入口，保留原始直连节点。
+- **默认开启防泄露、防卡死与 TUN 全局接管**：
+  - 网页端无需手动点选高级配置，转换时自动启用：域名嗅探 (`sniffer` + `profile.store-selected`)、`fake-ip-filter`（含系统连通性检测域名过滤）、`tun` 虚拟网卡模式（含 `strict-route: true` 防止流量绕过物理网卡泄露）、**禁用 QUIC (UDP 443)**、**拦截 WebRTC STUN 探测**（UDP/TCP `3478`/`5349`/`19302` 与 `stun` 域名）、**纯 IP 加密 DNS**（`223.5.5.5` / `1.12.12.12` DoH）以及 **REALITY `support-x25519mlkem768: true`**（兼容新版 Xray 服务端）。
+  - 默认关闭 IPv6，避免无 IPv6 节点时产生真实 IPv6 泄露或双栈 AAAA 卡顿；内置 TCP `keep-alive-idle/interval: 15` 与 `prefer-h3: false` 减少连接卡死。
+  - 转换后提供 **DNS 解析链路与防泄露诊断** 面板及独立 **仅 DNS 配置 (`dns.yaml`)** 预览/导出。
+  - 支持导出完整 `flclash.yaml`、仅 DNS 配置 `dns.yaml`、仅节点列表 `proxies.yaml`、标准 Base64 订阅与原始节点链接。
+- **国内外 DNS 分流**：开启 `respect-rules: true` 与 `cache-algorithm: arc`，国内/直连 DoH 自动附加 `#DIRECT` 标记防回环，`cn-ip` 规则附加 `no-resolve` 避免阻塞式远程 DNS 探测；海外域名走 `1.1.1.1` / `8.8.8.8` DoH 并经代理节点解析，`proxy-server-nameserver` 独立解析节点域名防止回环。
+- **精简策略组与链式代理 (`dialer-proxy`)**：取消「自动选择」分组，默认仅保留「节点选择」与「链式代理」策略组；配置链式代理后，落地节点会自动从「节点选择」列表中隐藏，避免误选直连落地。支持 2 跳及多跳链式代理与动态「前置代理」策略组，保留原始直连节点。
 
 ---
 
@@ -72,7 +73,57 @@ ss -tln | grep 5283
 tail -f sub2flclash.log
 ```
 
-#### 3. 手动关闭服务
+#### 3. systemd 持久运行与开机自启动（推荐）
+
+如需在 Linux 服务器上持久运行并实现开机自启动（监听 `0.0.0.0:5283`），可创建 `/etc/systemd/system/sub2flclash.service`（注意将 `User`、`Group`、`WorkingDirectory` 与 `ExecStart` 中的路径调整为实际部署用户与目录）：
+
+```ini
+[Unit]
+Description=Sub2FlClash Pure Client-Side Static HTTP Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=debian
+Group=debian
+WorkingDirectory=/home/debian/dev/Sub2FlClash
+Environment=HOST=0.0.0.0
+Environment=PORT=5283
+ExecStart=/usr/bin/python3 /home/debian/dev/Sub2FlClash/server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+重载配置并启用开机自启动与立即运行：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now sub2flclash.service
+```
+
+常用运维命令：
+
+```bash
+# 查看服务状态
+systemctl status sub2flclash.service
+
+# 查看实时日志
+journalctl -u sub2flclash.service -f
+
+# 重启服务
+sudo systemctl restart sub2flclash.service
+
+# 停止并取消开机自启动
+sudo systemctl disable --now sub2flclash.service
+```
+
+#### 4. 手动关闭服务（nohup 方式）
 
 方式一（使用 PID 文件）：
 
@@ -86,7 +137,7 @@ kill $(cat sub2flclash.pid) && rm -f sub2flclash.pid
 pkill -f "server.py"
 ```
 
-#### 4. 自定义监听地址或端口
+#### 5. 自定义监听地址或端口
 
 ```bash
 HOST=127.0.0.1 PORT=8080 python3 server.py
